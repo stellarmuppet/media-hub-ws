@@ -38,3 +38,49 @@ Read `sw-agent-readme team` and `sw-agent-readme machine`. The roster is in work
 
 - [Team operation](skills/team-operation/SKILL.md)
 - [Machine operation](skills/machine-operation/SKILL.md)
+
+## Project context: media-hub
+
+We are building an **agent media hub** focused on managing audio / ASR / TTS
+streams first, with light dependencies and a systematic analysis/design → build
+workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
+(`lead`) until coding work begins.
+
+- **Source repos** (catalogued in `workspace.toml`, cloned under `sources/`):
+  - `sources/hrx-system` — `stellarmuppet/hrx-system` fork `main`; remote
+    `upstream` is `ROCm/hrx-system`. Seeking permission from the human is
+    required before issues/branches/PRs or pushes to upstream.
+  - `sources/hrx-library` — `ROCm/hrx-loom-library` read-only reference (speech
+    and recognition model packages, e.g. `pocket-tts`, `moonshine-streaming-tiny`).
+  - `sources/media-hub` — our new software repo (`stellarmuppet/media-hub`).
+- **Owned repos**: make commits and push as appropriate to repositories in the
+  `stellarmuppet` namespace (including this workspace). Preserve existing work;
+  never commit other agents' dirty checkouts.
+- **GPU**: primary compute GPU 1 (`amdgpu://1` / `rdna://1` / `0000:4c:00.0`)
+  is dedicated to media-hub development. GPU 0 is the display GPU. The global
+  `loom-serve-live.service` in `~/workspace` was stopped and disabled on
+  2026-12-24 to free GPU 1; do not re-enable it (final deployment belongs to
+  the machine-level agent). Before GPU work read `sw-agent motd` and check GPU
+  processes/VRAM.
+- **Beads**: canonical tracker is this workspace's `.beads/` (prefix `sw`),
+  initialized 2026-12-24 with `sw-agent init-beads`; `br` is
+  `programs/br/bin/br` (0.7.6). Use `sw-agent beads ...` or set
+  `BEADS_DIR=/home/stella/media-hub-ws/.beads`; never initialize a tracker in
+  `sources/*` or agent dirs. Follow the machine workspace's `br` conventions
+  (claim atomically, comment progress, `br dep add`, close with reason, no
+  hand-edits to `issues.jsonl`).
+- **Tools**: install/update the workspace toolset with
+  `.venv/bin/python -m pip install /home/stella/stellar-workspace` (0.3.0
+  installed). Use `sw-init --upgrade`/`--repair` for managed scaffolding.
+  hrx-system's managed Bazel tool env is `programs/hrx-system-tools`; run from
+  a checkout with `python3.12 dev.py --tool-root
+  /home/stella/media-hub-ws/programs/hrx-system-tools bazel <cmd>`. Codex CLI
+  is not installed here, so `sw-agent start` named sessions are unavailable
+  until it is; beads and `sw-*` tooling work.
+- **Asset/dataset archiving**: follow the machine-level `~/workspace` policy
+  and `/archive/README.md`: stage under `/archive/staging/`, verify, promote to
+  `/archive/datasets/<source>/<owner>/<repo>/<revision>/` (or
+  `checkpoints`/`artifacts`), `chmod -R a-w`, verify no write bits, append a
+  record to `/archive/manifests/assets.jsonl`, write checksums under
+  `/archive/manifests/checksums/`, and update workspace provenance.
+- **Provenance**: see `docs/setup.md` for the living setup/provenance record.

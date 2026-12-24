@@ -30,3 +30,19 @@ conflicts; backups of replaced files live in `.tmp/sw-init-backups/`.
 
 See `AGENTS.md` and its skill index. Add project setup and active documentation
 pointers here.
+
+## media-hub workspace
+
+This workspace develops an **agent media hub** for managing audio / ASR / TTS
+streams, built on HRX / Loom (`hrx-system`).
+
+- Project software: `sources/media-hub` (`stellarmuppet/media-hub`)
+- Baseline/reference checkouts: `sources/hrx-system` (our fork; `upstream`
+  remote is `ROCm/hrx-system`), `sources/hrx-library`
+- Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
+- Task tracker: `.beads/` in this workspace (`programs/br/bin/br`, 0.7.6);
+  use `sw-agent beads ...` for the canonical tracker.
+- Primary compute GPU 1 is dedicated to this workspace; the global
+  `loom-serve-live.service` is stopped and disabled.
+- Build helper for `hrx-system`: `programs/hrx-system-tools` (invoke with
+  `python3.12 dev.py --tool-root /home/stella/media-hub-ws/programs/hrx-system-tools bazel ...`).
