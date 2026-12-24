@@ -41,7 +41,8 @@ streams, built on HRX / Loom (`hrx-system`).
   remote is `ROCm/hrx-system`), `sources/hrx-library`
 - Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
 - Task tracker: `.beads/` in this workspace (`programs/br/bin/br`, 0.7.6);
-  use `sw-agent beads ...` for the canonical tracker.
+  use `sw-agent beads ...` for the canonical tracker. Web viewer:
+  <http://localhost:9001> (`media-hub-beads-viewer.service`).
 - Primary compute GPU 1 is dedicated to this workspace; the global
   `loom-serve-live.service` is stopped and disabled.
 - Build helper for `hrx-system`: `programs/hrx-system-tools` (invoke with

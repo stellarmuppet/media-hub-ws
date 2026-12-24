@@ -72,6 +72,17 @@ require Codex; beads work directly through `sw-agent beads` / `br`.
 - `issues.jsonl` and `.beads/` metadata are tracked in the workspace root repo;
   SQLite/WAL/lock files are ignored. Do not hand-edit `issues.jsonl`.
 
+### Beads viewer (web)
+
+- **http://localhost:9001** — read-only beads_viewer dashboard for this
+  workspace's `.beads/` (`media-hub-beads-viewer.service`, enabled for user
+  `stella`; script `tools/beads-viewer-serve.sh`; static bundle in ignored
+  `scratch/beads-pages`).
+- Implemented like the machine-level viewer on port 9000 (`~/workspace`),
+  using the same `~/.local/bin/bv` binary. `bv --preview-pages` binds the first
+  free port from 9000 upward, so with the 9000 service running it binds 9001.
+- Manage with `systemctl --user status|restart media-hub-beads-viewer.service`.
+
 ## Asset / dataset archiving policy
 
 Follow the machine-level policy in `~/workspace/AGENTS.md` and `/archive/README.md`:

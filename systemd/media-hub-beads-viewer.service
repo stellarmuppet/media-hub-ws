@@ -1,0 +1,15 @@
+[Unit]
+Description=media-hub-ws beads_viewer dashboard (localhost:9001)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/stella/media-hub-ws
+Environment=PATH=/home/stella/media-hub-ws/programs/br/bin:/home/stella/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RUST_LOG=error
+ExecStart=/home/stella/media-hub-ws/tools/beads-viewer-serve.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

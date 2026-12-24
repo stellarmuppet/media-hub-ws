@@ -68,7 +68,8 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   `BEADS_DIR=/home/stella/media-hub-ws/.beads`; never initialize a tracker in
   `sources/*` or agent dirs. Follow the machine workspace's `br` conventions
   (claim atomically, comment progress, `br dep add`, close with reason, no
-  hand-edits to `issues.jsonl`).
+  hand-edits to `issues.jsonl`). Read-only web viewer for this tracker runs at
+  http://localhost:9001 (`media-hub-beads-viewer.service`, tools/beads-viewer-serve.sh).
 - **Tools**: install/update the workspace toolset with
   `.venv/bin/python -m pip install /home/stella/stellar-workspace` (0.3.0
   installed). Use `sw-init --upgrade`/`--repair` for managed scaffolding.
