@@ -52,6 +52,23 @@ Two separate USB devices (same serial `A9RLC62606OI76`):
   EQ, and sidetone setup. Features unavailable without iCUE: custom EQ,
   sidetone level, firmware update.
 
+## Operating notes observed on this machine (2026-12-24)
+
+- **Unplug the USB charging cable to use the headset.** With the charging cable
+  connected (headset enumerated as `1b1c:2a09`) and the headset in RF mode
+  (slow-blinking green), the dongle LED stayed dark, `headsetcontrol -b`
+  reported `Device is offline or not responding`, and the default source
+  captured digital silence. After unplugging the charging cable and leaving the
+  headset in RF mode (slow green blink), the dongle LED turned white and the RF
+  link came up.
+- With the link up: `headsetcontrol -b` reported `BATTERY_AVAILABLE`, 61 %;
+  `--microphone-mute-status` reported `unmuted`; a tone played to the default
+  sink was audible on the headset (ALSA `PCM` was at 51/74 = -23 dB, so it had
+  to be raised to 74/74 for the test; restored to 51 afterwards).
+- Quick-press power toggles RF/Bluetooth; the headset resumes the last mode on
+  power-up. Dongle LED: dark = no link, white = linked to the headset.
+- Idle nodes show as `suspended` in PipeWire and wake when streamed to.
+
 ## Linux tooling: HeadsetControl
 
 - `programs/headsetcontrol/headsetcontrol` — HeadsetControl 4.4.0
