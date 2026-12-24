@@ -57,6 +57,14 @@ require Codex; beads work directly through `sw-agent beads` / `br`.
 - `amdgpu.runpm=0`, 90 GiB GTT/TTM limits, and 204 W power caps remain as
   documented in `~/workspace/gpus.md`.
 
+## Local audio device
+
+Early media-hub development uses a CORSAIR VOID WIRELESS v2 headset (dongle
+`1b1c:2a08` = ALSA card 5 and the PipeWire default sink/source; charging USB
+`1b1c:2a09` is HID-only). LED/button meanings, Linux notes, and the local
+HeadsetControl helper are documented in
+[`docs/devices/corsair-void-wireless-v2.md`](devices/corsair-void-wireless-v2.md).
+
 ## Beads workflow (workspace tracker)
 
 - Canonical tracker: `/home/stella/media-hub-ws/.beads` (prefix `sw`),
