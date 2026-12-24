@@ -64,7 +64,10 @@ Two separate USB devices (same serial `A9RLC62606OI76`):
 - With the link up: `headsetcontrol -b` reported `BATTERY_AVAILABLE`, 61 %;
   `--microphone-mute-status` reported `unmuted`; a tone played to the default
   sink was audible on the headset (ALSA `PCM` was at 51/74 = -23 dB, so it had
-  to be raised to 74/74 for the test; restored to 51 afterwards).
+  to be raised to 74/74 for the test; restored to 51 afterwards). A 10 s
+  capture of speech on the default source measured -27 dBFS RMS, -3.1 dBFS
+  peak, 0.5 s windows roughly -21 to -54 dBFS — mic path works end to end.
+  (When idle/muted the receiver delivers digital silence or ~-88 dBFS floor.)
 - Quick-press power toggles RF/Bluetooth; the headset resumes the last mode on
   power-up. Dongle LED: dark = no link, white = linked to the headset.
 - Idle nodes show as `suspended` in PipeWire and wake when streamed to.
