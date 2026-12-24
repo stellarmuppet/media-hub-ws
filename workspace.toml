@@ -1,0 +1,41 @@
+schema = 1
+name = "media-hub-ws"
+
+[sandbox]
+network = true
+gpu = true
+gh_proxy = false
+agent_profiles = []
+ro = []
+rw = []
+
+[team]
+shared_root = "~/agent-shared"
+codex = "codex"
+br = "programs/br/bin/br"
+poll_seconds = 5
+
+[team.agents.lead]
+role = "lead"
+shared_ro = []
+shared_rw = []
+
+[team.agents.ada]
+role = "coder"
+shared_ro = []
+shared_rw = []
+
+[team.agents.grace]
+role = "coder"
+shared_ro = []
+shared_rw = []
+
+[team.agents.lin]
+role = "reviewer"
+shared_ro = []
+shared_rw = []
+
+[team.agents.it]
+role = "it"
+shared_ro = []
+shared_rw = []

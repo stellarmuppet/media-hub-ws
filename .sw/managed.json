@@ -1,0 +1,30 @@
+{
+  "files": {
+    ".envrc": "0dc3de3827c77cefa2ab2ede60bec8d2482dd67402d8df83f7240ed5b9c79348",
+    ".gitignore": "84542a50b195d52d945e041edfe3cc3feb690d4b596d896cde58c661f0226d3c",
+    "AGENTS.md": "fa95ba929478af7501f73b84ef493867d9f5c38b2f4002d3b31a497f2f690325",
+    "MOTD.md": "e3dbff91b87d5cde6f01cc722be97c4f480db8e11a5be83ebcee0dc9ece725b3",
+    "README.md": "3fc7097869bf8ff32fd82b08b4398f444f5584f1e902007fe18d25dc7696493f",
+    "agents/AGENTS.md": "cd60ee2d7fe8214ac789724618cb92d2a8d0d2c33e7c19a87f6b4161000638d6",
+    "agents/ada/AGENTS.md": "87ff6068491fcfdd416a01523084ed293767bbecb361aa3d7ca2284d4b74db38",
+    "agents/grace/AGENTS.md": "396b6a18974c5a82a185592ba4207aa84274f3acd98d90f6f42b80d95807237c",
+    "agents/it/AGENTS.md": "ec233a3b817c8bb02018cbcc58f8cd8aac6f78ec880d1266a58b785ecf7fe667",
+    "agents/lead/AGENTS.md": "571d73a1ed2474e2aca96cdd75155c1eba8988b4347d5da7b3e1ea83378d5cb6",
+    "agents/lin/AGENTS.md": "ff98b90a66d3fb431a03cb6097f698b33d27ddd3b552c259ecd8ad49803207a0",
+    "agents/roles/coder.md": "1921914f74f0e44d81fbdab5413ac79c6a71ddab2e46e746a5747dae86fb6738",
+    "agents/roles/it.md": "5f060f3c28c5df0e4486a928bdd60a228a6145576d75974486160d8e2530d426",
+    "agents/roles/lead.md": "d5dda39ed4773cc60e512fc6811c8c6dfd29778802bbed1952a391730b8918e6",
+    "agents/roles/reviewer.md": "7c78aee488a6c15fca5a0a7b6f09f0f1a5dc6eca6e81c02117adb732968b49bd",
+    "skills/add-repository/SKILL.md": "b3f3a89240071d0dbb9669b91f603b6a9e7561a04b60c2a998a8f72ebd7d8b4f",
+    "skills/local-review/SKILL.md": "36a962b62f1bda1a02c6536cf9d3dab20d3de9972094c78741b4855496ea3929",
+    "skills/machine-operation/SKILL.md": "31380816f378f17c545c72e04a6a524205dccdf87a629ced2a1d940da893335a",
+    "skills/sandbox-workflow/SKILL.md": "cc054df7e0cc4889f7cdcdad2fef5406a40523e7f7cc0eca5d522c9b5434dbd7",
+    "skills/team-operation/SKILL.md": "ae3d81783fa1eb70829271236dd464b96c7f42c135a8f3922bd90a4a26b74804",
+    "skills/workspace-environment/SKILL.md": "2d57676920c788ebb85fcac821b0534e9861b8392e70d6f163a80e63764aa639",
+    "workspace.toml": "189eb0fd1c95c580eb19b1d86ae79fbbb3c23406ef745d7a0f90907fcc15b67e"
+  },
+  "name": "media-hub-ws",
+  "schema": 1,
+  "source": "/home/stella/stellar-workspace",
+  "tool_version": "0.3.0"
+}
