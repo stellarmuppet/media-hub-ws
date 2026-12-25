@@ -158,3 +158,18 @@ Follow-up listening test: the first duck demo had static/chopping caused by
 content-sink prebuffer gaps (fixed: 80 ms prebuffer; tap analysis then showed
 max 1-sample zero runs and sine-slope-only sample deltas); with the fix the
 user reported the playback "sounded clean".
+
+### Voice loopback check (2026-12-25)
+
+`media-hub serve` (backend pipewire) + `audio record --source local.default
+--seconds 16 --out scratch/audio/m1/loopback-read.wav` while reading a
+passage aloud, then `audio play loopback-read.wav --stream tts.response
+--class response` back through the headset:
+
+- 16.0 s capture, 768,000 frames / 48 kHz mono; speech span 4.5–16.0 s
+  (11.5 s of reading), peak -7.12 dBFS, speech RMS -23..-34 dBFS per second
+  (max 100 ms RMS -18.0 dBFS), quiet-room floor ~-85 dBFS.
+- Loopback played back 16.0 s on `stream:tts.response` (`finished`),
+  `counters.playback_underruns = 0`; headset on battery 52%, mic unmuted.
+- User listening check: "Seems fine." Daemon shutdown cleaned socket and
+  `media_hub.content` node.
