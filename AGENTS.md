@@ -65,8 +65,19 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   is dedicated to media-hub development. GPU 0 is the display GPU. The global
   `loom-serve-live.service` in `~/workspace` was stopped and disabled on
   2026-12-24 to free GPU 1; do not re-enable it (final deployment belongs to
-  the machine-level agent). Before GPU work read `sw-agent motd` and check GPU
-  processes/VRAM.
+  the machine-level agent). Before GPU work read `sw-agent motd` (and ack its
+  current hash) and check GPU processes/VRAM.
+- **GPU 1 exclusive lock (`tools/gpu-lock`)**: multiple agents share the host,
+  so every GPU 1 functional or performance activity MUST be wrapped in
+  `tools/gpu-lock run --owner <agent> --bead <id> --mode functional|benchmark -- <command...>`
+  (the tool is on `PATH` via `tools/`). Wrap the whole GPU lifecycle (server
+  start + wait ready + tests/bench + cleanup) in one `run`; use a unique port
+  per agent when CPU servers overlap. The lock is a kernel `flock` held by the
+  wrapped process and **auto-releases on normal exit, crash, or `kill -9`** —
+  no manual unlock. Check `tools/gpu-lock status` / `preflight`; benchmark
+  mode refuses a busy GPU 1 unless `--allow-busy`. CPU-only work
+  (`--device=task`, compiles, docs) does not take the GPU lock. Never bypass
+  or point the lock elsewhere; see `docs/gpu-lock.md`.
 - **Beads**: canonical tracker is this workspace's `.beads/` (prefix `sw`),
   initialized 2026-12-24 with `sw-agent init-beads`; `br` is
   `programs/br/bin/br` (0.7.6). Use `sw-agent beads ...` or set

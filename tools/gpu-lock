@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""gpu-lock: cooperative exclusive lock for GPU 1 (media-hub-ws).
+
+Runs a command under an advisory, kernel-managed exclusive lock on GPU 1
+(`amdgpu://1`, PCI 0000:4c:00.0). Intended for every GPU functional or
+performance activity by agents in this workspace so concurrent ports/tests
+serialize cleanly instead of contending on VRAM, power budget, or ports.
+
+Design for zero manual unlocking:
+  `gpu-lock run ... -- CMD` acquires an exclusive `flock(2)` on the lock file,
+  writes holder metadata, then `exec()`s CMD with the lock fd inherited.
+  The kernel holds the lock for exactly as long as CMD (or an inheriting
+  descendant) keeps the fd open. If CMD exits normally, crashes, or is killed
+  with SIGTERM/SIGINT/SIGKILL, the kernel closes the fd and releases the lock
+  automatically. There is no release command to forget, and no stale lock file
+  can block future runs.
+
+Exit codes for `run`: CMD's exit code; 2 usage/exec error; 3 lock wait timeout;
+4 preflight refused (GPU not idle in benchmark mode) unless --allow-busy.
+
+Default lock file: <workspace>/.locks/gpu1.lock (override with
+MEDIA_HUB_GPU_LOCK for tests only).
+
+See docs/gpu-lock.md for the workspace procedure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import fcntl
+import json
+import os
+import pathlib
+import socket
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_LOCK = ROOT / ".locks" / "gpu1.lock"
+GPU_PCI = "0000:4c:00.0"
+IDLE_VRAM_BYTES = 512 * 1024 * 1024  # 512 MiB; idle compute GPU baseline ~50 MiB
+IDLE_BUSY_PERCENT = 10
+GPU_PROC_BASENAMES = ("loom-serve", "loom-benchmark", "loom-run", "loom-serve-sandbox")
+
+
+def lock_path_from(cli_value: str | None) -> pathlib.Path:
+    if cli_value:
+        return pathlib.Path(cli_value)
+    env = os.environ.get("MEDIA_HUB_GPU_LOCK")
+    return pathlib.Path(env) if env else DEFAULT_LOCK
+
+
+def epoch() -> float:
+    return time.time()
+
+
+def iso(ts: float | None) -> str | None:
+    if ts is None:
+        return None
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
+
+
+def read_int(path: pathlib.Path) -> int | None:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def gpu_status() -> dict:
+    """Read GPU 1 status from sysfs (no GPU tooling needed)."""
+    info: dict = {
+        "pci": GPU_PCI,
+        "uri": "amdgpu://1",
+        "drm_card": None,
+        "vram_total_bytes": None,
+        "vram_used_bytes": None,
+        "gpu_busy_percent": None,
+        "power_cap_watts": None,
+        "temp_c": None,
+    }
+    drm = pathlib.Path("/sys/class/drm")
+    if drm.is_dir():
+        for card in sorted(drm.glob("card[0-9]")):
+            dev = card / "device"
+            try:
+                uevent = (dev / "uevent").read_text()
+            except OSError:
+                continue
+            if f"PCI_SLOT_NAME={GPU_PCI}" not in uevent:
+                continue
+            info["drm_card"] = card.name
+            info["vram_total_bytes"] = read_int(dev / "mem_info_vram_total")
+            info["vram_used_bytes"] = read_int(dev / "mem_info_vram_used")
+            info["gpu_busy_percent"] = read_int(dev / "gpu_busy_percent")
+            for hwmon in sorted(dev.glob("hwmon/hwmon*")):
+                cap = read_int(hwmon / "power1_cap")
+                if cap is not None:
+                    info["power_cap_watts"] = round(cap / 1_000_000, 1)
+                temp = read_int(hwmon / "temp1_input")
+                if temp is not None:
+                    info["temp_c"] = round(temp / 1000.0, 1)
+            break
+    return info
+
+
+def _ancestors() -> set[int]:
+    pids = set()
+    pid = os.getpid()
+    for _ in range(32):
+        pids.add(pid)
+        try:
+            stat = pathlib.Path(f"/proc/{pid}/stat").read_text()
+            # ppid is field 4 after comm (which may contain spaces/parens).
+            after = stat.rsplit(")", 1)[1].split()
+            pid = int(after[1])
+        except (OSError, ValueError, IndexError):
+            break
+        if pid <= 1:
+            pids.add(pid)
+            break
+    return pids
+
+
+def other_gpu_processes() -> list[dict]:
+    """Best-effort find of other Loom GPU workloads (not our own ancestry)."""
+    skip = _ancestors()
+    found: list[dict] = []
+    proc = pathlib.Path("/proc")
+    if not proc.is_dir():
+        return found
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid in skip:
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not raw:
+            continue
+        args = [a.decode("utf-8", "replace") for a in raw.split(b"\0") if a]
+        if not args:
+            continue
+        base0 = os.path.basename(args[0])
+        match = base0 in GPU_PROC_BASENAMES or any(
+            os.path.basename(a) in GPU_PROC_BASENAMES for a in args[1:3]
+        )
+        if not match:
+            continue
+        # CPU-only runs (--device=task / --no-gpu) do not contend for GPU 1.
+        cpu_only = "--no-gpu" in args
+        for i, arg in enumerate(args):
+            if arg == "--device=task" or arg == "--device=cpu":
+                cpu_only = True
+            elif arg == "--device" and i + 1 < len(args) and args[i + 1] in ("task", "cpu"):
+                cpu_only = True
+        if cpu_only:
+            continue
+        found.append({"pid": pid, "cmdline": " ".join(args)[:240]})
+    return found
+
+
+def preflight() -> tuple[bool, list[str], dict]:
+    info = gpu_status()
+    procs = other_gpu_processes()
+    reasons: list[str] = []
+    if info["drm_card"] is None:
+        reasons.append("could not find GPU 1 DRM card for PCI " + GPU_PCI)
+    used = info["vram_used_bytes"]
+    if used is not None and used > IDLE_VRAM_BYTES:
+        reasons.append(f"GPU 1 VRAM in use: {used / (1024**3):.2f} GiB")
+    busy = info["gpu_busy_percent"]
+    if busy is not None and busy > IDLE_BUSY_PERCENT:
+        reasons.append(f"GPU 1 busy: {busy}%")
+    if procs:
+        reasons.append(
+            "other Loom GPU process(es): "
+            + ", ".join(f"{p['pid']}:{p['cmdline']}" for p in procs[:4])
+        )
+    return (not reasons), reasons, {"gpu": info, "other_processes": procs}
+
+
+def read_meta(fd: int) -> dict | None:
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        data = b""
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > 1_000_000:
+                break
+        if not data.strip():
+            return None
+        meta = json.loads(data.decode("utf-8", "replace"))
+        return meta if isinstance(meta, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def lock_holder(lock_path: pathlib.Path) -> dict:
+    """Return {state: 'free'|'held'|'missing', holder: meta|None}."""
+    if not lock_path.exists():
+        return {"state": "missing", "holder": None}
+    try:
+        fd = os.open(lock_path, os.O_RDWR)
+    except OSError:
+        return {"state": "unknown", "holder": None}
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as err:
+            if err.errno in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                return {"state": "held", "holder": read_meta(fd)}
+            raise
+        holder = read_meta(fd)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return {"state": "free", "holder": holder}
+    finally:
+        os.close(fd)
+
+
+def format_meta(meta: dict | None) -> str:
+    if not meta:
+        return "(no holder metadata)"
+    age = ""
+    if isinstance(meta.get("acquired_epoch"), (int, float)):
+        age = f", age={max(0, int(epoch() - meta['acquired_epoch']))}s"
+    parts = [
+        f"owner={meta.get('owner', '?')}",
+        f"bead={meta.get('bead', '-')}",
+        f"mode={meta.get('mode', '?')}",
+        f"pid={meta.get('pid', '?')}",
+        f"since={meta.get('acquired_at', '?')}{age}",
+    ]
+    if meta.get("purpose"):
+        parts.append(f"purpose={meta['purpose']!r}")
+    if meta.get("command"):
+        parts.append("cmd=" + " ".join(meta["command"])[:160])
+    return " ".join(parts)
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    path = lock_path_from(args.lock_file)
+    state = lock_holder(path)
+    ok, reasons, pf = preflight()
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "lock_file": str(path),
+                    "lock": state,
+                    **pf,
+                    "idle": ok,
+                    "idle_reasons": reasons,
+                },
+                indent=1,
+            )
+        )
+        return 0
+    print(f"lock file: {path}")
+    if state["state"] == "held":
+        print(f"lock: HELD  {format_meta(state['holder'])}")
+    elif state["state"] == "free":
+        print(f"lock: free  (last holder: {format_meta(state['holder'])})")
+    else:
+        print("lock: free  (no lock file yet)")
+    gpu = pf["gpu"]
+    used = gpu["vram_used_bytes"]
+    total = gpu["vram_total_bytes"]
+    used_s = f"{used / (1024**3):.2f} GiB" if used is not None else "?"
+    total_s = f"{total / (1024**3):.2f} GiB" if total is not None else "?"
+    print(
+        f"gpu1: {gpu['drm_card'] or '?'} pci={gpu['pci']} vram_used={used_s}/{total_s} "
+        f"busy={gpu['gpu_busy_percent']}% power_cap={gpu['power_cap_watts']}W temp={gpu['temp_c']}C"
+    )
+    print(f"idle: {'yes' if ok else 'NO — ' + '; '.join(reasons)}")
+    return 0
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    ok, reasons, pf = preflight()
+    if args.json:
+        print(json.dumps({**pf, "idle": ok, "idle_reasons": reasons}, indent=1))
+    else:
+        gpu = pf["gpu"]
+        print(
+            f"gpu1: drm={gpu['drm_card']} vram_used={gpu['vram_used_bytes']} "
+            f"busy={gpu['gpu_busy_percent']}% power_cap={gpu['power_cap_watts']}W"
+        )
+        if ok:
+            print("preflight: OK (GPU 1 looks idle)")
+        else:
+            print("preflight: NOT IDLE: " + "; ".join(reasons))
+    return 0 if ok else 4
+
+
+def parse_run_args(parser: argparse.ArgumentParser, argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    """Parse `run` options, with optional `--` before the command."""
+    if "--" in argv:
+        idx = argv.index("--")
+        own, cmd = argv[:idx], argv[idx + 1 :]
+        ns = parser.parse_args(own)
+        return ns, cmd
+    # No explicit `--`: first non-option token starts the command.
+    ns = parser.parse_args(argv)
+    return ns, ns.command
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    cmd = list(args.command)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("gpu-lock: run requires a command after `--`", file=sys.stderr)
+        return 2
+
+    path = lock_path_from(args.lock_file)
+    mode = args.mode
+    ok, reasons, _pf = preflight()
+    if not ok:
+        stream = sys.stderr
+        if mode == "benchmark" and not args.allow_busy:
+            print(
+                "gpu-lock: refusing benchmark run: GPU 1 is not idle: "
+                + "; ".join(reasons)
+                + " (use --allow-busy to override; results may be invalid)",
+                file=stream,
+            )
+            return 4
+        print(
+            "gpu-lock: WARNING: GPU 1 is not idle: "
+            + "; ".join(reasons)
+            + (" (continuing: --allow-busy)" if args.allow_busy else " (functional mode continues)"),
+            file=stream,
+        )
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o664)
+    except OSError as err:
+        print(f"gpu-lock: cannot open lock file {path}: {err}", file=sys.stderr)
+        return 2
+
+    deadline = None if args.timeout < 0 else time.monotonic() + args.timeout
+    waited = False
+    last_notice = 0.0
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError as err:
+            if err.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK):
+                print(f"gpu-lock: flock failed: {err}", file=sys.stderr)
+                os.close(fd)
+                return 2
+            holder = read_meta(fd)
+            now = time.monotonic()
+            if not waited or now - last_notice >= 30.0:
+                remain = "forever" if deadline is None else f"{max(0, int(deadline - now))}s"
+                print(
+                    "gpu-lock: gpu1 held by "
+                    + format_meta(holder)
+                    + f"; waiting (timeout {remain})",
+                    file=sys.stderr,
+                )
+                last_notice = now
+                waited = True
+            if deadline is not None and time.monotonic() >= deadline:
+                print(
+                    "gpu-lock: timed out waiting for gpu1 lock; holder: " + format_meta(holder),
+                    file=sys.stderr,
+                )
+                os.close(fd)
+                return 3
+            time.sleep(0.5)
+
+    meta = {
+        "owner": args.owner or os.environ.get("SW_AGENT") or os.environ.get("USER") or "unknown",
+        "bead": args.bead,
+        "mode": mode,
+        "purpose": args.purpose,
+        "pid": os.getpid(),
+        "host": socket.gethostname(),
+        "acquired_at": iso(epoch()),
+        "acquired_epoch": epoch(),
+        "command": cmd,
+        "lock_file": str(path),
+    }
+    data = (json.dumps(meta, sort_keys=True) + "\n").encode()
+    try:
+        os.ftruncate(fd, 0)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, data)
+        os.fsync(fd)
+        # Keep the lock fd open across exec: the kernel releases flock when the
+        # last process holding this fd exits/dies (including SIGKILL).
+        os.set_inheritable(fd, True)
+    except OSError as err:
+        print(f"gpu-lock: failed to write lock metadata: {err}", file=sys.stderr)
+        os.close(fd)
+        return 2
+    print(
+        f"gpu-lock: acquired gpu1 lock ({format_meta(meta)}); executing {cmd[0]}",
+        file=sys.stderr,
+    )
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execvp(cmd[0], cmd)
+    except FileNotFoundError:
+        print(f"gpu-lock: command not found: {cmd[0]}", file=sys.stderr)
+        os.close(fd)
+        return 127
+    except OSError as err:
+        print(f"gpu-lock: failed to exec {cmd[0]}: {err}", file=sys.stderr)
+        os.close(fd)
+        return 126
+
+
+def add_run_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--owner", default=None, help="Agent name/profile or human (default $SW_AGENT/$USER)")
+    p.add_argument("--bead", default=None, help="Bead id for metadata (e.g. sw-gra.6)")
+    p.add_argument(
+        "--mode",
+        choices=("functional", "benchmark"),
+        default="functional",
+        help="functional = unit/smoke/serving checks; benchmark = isolated timing/bench sweeps (requires idle GPU1)",
+    )
+    p.add_argument("--purpose", default=None, help="Short free-text purpose for status/audit")
+    p.add_argument(
+        "--timeout",
+        type=float,
+        default=1800.0,
+        help="Seconds to wait for the lock (default 1800; 0 = fail immediately; <0 = wait forever)",
+    )
+    p.add_argument(
+        "--allow-busy",
+        action="store_true",
+        help="Proceed even if preflight finds GPU 1 not idle (benchmark results may be invalid)",
+    )
+    p.add_argument("--lock-file", default=None, help=argparse.SUPPRESS)
+    p.add_argument("command", nargs=argparse.REMAINDER, help="Command after `--`")
+
+
+def build_run_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="gpu-lock run",
+        description="Run a command holding the exclusive GPU 1 lock; auto-releases on exit/kill",
+        usage="gpu-lock run --owner OWNER [--bead ID] [--mode functional|benchmark] "
+        "[--purpose TEXT] [--timeout SECONDS] [--allow-busy] -- CMD [ARGS...]",
+        epilog=(
+            "Exit codes: CMD's exit code is propagated on success; 2 usage/exec; "
+            "3 lock timeout; 4 GPU not idle preflight refusal."
+        ),
+    )
+    add_run_args(p)
+    return p
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="gpu-lock",
+        description=(
+            "Exclusive flock-based lock for GPU 1 (amdgpu://1). Wrap a command "
+            "with `gpu-lock run ... -- CMD`; the kernel releases the lock "
+            "automatically when CMD exits or is killed (even SIGKILL)."
+        ),
+        epilog=(
+            "Exit codes: run propagates CMD's exit code; 2 usage/exec; "
+            "3 lock timeout; 4 GPU not idle preflight refusal."
+        ),
+    )
+    parser.add_argument("--lock-file", default=None, help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+
+    p_status = sub.add_parser("status", help="Show lock holder and GPU 1 idle state")
+    p_status.add_argument("--json", action="store_true")
+    p_status.add_argument("--lock-file", default=None, help=argparse.SUPPRESS)
+    p_status.set_defaults(func=cmd_status)
+
+    p_pf = sub.add_parser("preflight", help="Check whether GPU 1 looks idle (exit 4 if busy)")
+    p_pf.add_argument("--json", action="store_true")
+    p_pf.set_defaults(func=cmd_preflight)
+
+    p_run = sub.add_parser(
+        "run",
+        help="Run a command holding the exclusive GPU 1 lock; auto-releases on exit/kill",
+        usage="gpu-lock run --owner OWNER [--bead ID] [--mode functional|benchmark] "
+        "[--purpose TEXT] [--timeout SECONDS] [--allow-busy] -- CMD [ARGS...]",
+    )
+    add_run_args(p_run)
+    p_run.set_defaults(func=cmd_run)
+    return parser
+
+
+def main(argv: list[str]) -> int:
+    if argv and argv[0] == "run":
+        run_parser = build_run_parser()
+        try:
+            ns, cmd = parse_run_args(run_parser, argv[1:])
+        except SystemExit as err:
+            return int(err.code or 0)
+        ns.command = cmd
+        return cmd_run(ns)
+    parser = build_parser()
+    ns = parser.parse_args(argv)
+    return ns.func(ns)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
