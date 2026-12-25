@@ -36,6 +36,8 @@ are not committed from the workspace root.
 | stellar-workspace (`sw-init`, `sw-agent`, `sw-agent-readme`, `sw-sandbox`, `sw-review`) | `.venv` (installed from `/home/stella/stellar-workspace`) | 0.3.0 | Workspace venv is Python 3.15.3 selected by `.envrc`; reinstall with `.venv/bin/python -m pip install --force-reinstall /home/stella/stellar-workspace`. |
 | `br` (beads_rust) | `programs/br/bin/br` (also `~/.local/bin/br`) | 0.7.6, checksum-verified via `sw-agent install-br` | Canonical tracker is `.beads/` in this workspace root. |
 | `bv` (beads_viewer) | `~/.local/bin/bv` | v0.30.0 | Optional TUI/dashboard reader for the same tracker. |
+| `hf` (huggingface_hub + hf-xet) | `.venv` | 2.8.0 | `hf download REPO` fills `~/.cache/huggingface/hub`; `hf auth login` (or `HF_TOKEN`) for gated repos such as `kyutai/pocket-tts`. |
+| `hrx-loom` SDK (`loom-serve`, `loom-fetch`, …) | `.venv` | 0.3.0 (with `[hf]` extra) | Fetches Loom model packages + weights (`loom-fetch`); model prefetch helper: `tools/prefetch-models.sh`. |
 | hrx-system developer tool env | `programs/hrx-system-tools` | created by `python3.12 dev.py --tool-root ... bazel setup` | Managed Bazel/bazelisk, buildifier, buildozer, clang-format, cmake, ninja, ruff, lefthook, zizmor. Invoke from a checkout as `python3.12 dev.py --tool-root /home/stella/media-hub-ws/programs/hrx-system-tools bazel <cmd>`. |
 | System toolchain | host dnf packages | clang 23.1.6, lld, cmake 4.3.0, ninja 1.13.2, python3.12.16, gcc-c++ | Installed machine-wide; see `~/workspace/programs.md`. |
 

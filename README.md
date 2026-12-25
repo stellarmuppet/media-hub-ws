@@ -41,6 +41,7 @@ streams, built on HRX / Loom (`hrx-system`).
   remote is `ROCm/hrx-system`), `sources/hrx-library`
 - Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
 - Design draft (for review): [`sources/media-hub/docs/design/high-level-design.md`](sources/media-hub/docs/design/high-level-design.md)
+- Model prefetch helper (HF cache + `cache/loom`): `tools/prefetch-models.sh --dry-run core`
 - Task tracker: `.beads/` in this workspace (`programs/br/bin/br`, 0.7.6);
   use `sw-agent beads ...` for the canonical tracker. Web viewer:
   <http://localhost:9001> (`media-hub-beads-viewer.service`).
