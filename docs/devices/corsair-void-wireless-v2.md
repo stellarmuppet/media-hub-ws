@@ -98,3 +98,35 @@ Two separate USB devices (same serial `A9RLC62606OI76`):
 - https://www.corsair.com/us/en/explorer/gamer/headsets/how-to-connect-a-void-wireless-v2-headset-to-pc-ps5-more/
 - https://help.corsair.com/hc/en-us/articles/6268290956173-How-to-Pair-a-Slipstream-wireless-headset-with-its-wireless-receiver
 - HeadsetControl 4.4.0 source: `lib/devices/corsair_void_v2w.hpp`
+
+## media-hub M1 live check (2026-12-25)
+
+Tested `media-hub serve` with `[audio] backend = "pipewire"` (PipeWire
+1.6.12, default sink/source auto-selected to the VOID nodes listed above):
+
+- `audio status` / `audio devices`: capture stream attached to
+  `alsa_input.…Corsair…VOID…mono-fallback`, playback stream attached to
+  `alsa_output.…Corsair…VOID…analog-stereo`; virtual content sink
+  `media_hub.content` exported as an `Audio/Sink`.
+- 2 s 440 Hz tone via `audio play … --stream sfx.chime`: finished in 2.02 s;
+  a `media-hub-playback` sink-input was attached to the VOID sink (id 192)
+  during playback.
+- 10 s capture via `audio record --source local.default`: 480,000 frames /
+  48 kHz mono WAV in 10.05 s; `audio monitor` saw 121 quanta / 58,080 frames
+  live (~real-time). **Signal was digital silence (-120 dBFS)** during this
+  check: only the dongle `1b1c:2a08` was enumerated (headset USB charging
+  device `1b1c:2a09` absent), `headsetcontrol --microphone-mute-status`
+  reported "Device is offline or not responding". PipeWire source volume was
+  100% and unmuted; ALSA `Headset` capture was 100% [on]. The RF link was
+  therefore offline (headset powered off or not connected); capture frames
+  themselves flowed end-to-end through the VOID source node.
+- Duck demo via the content sink (`pw-play --target=media_hub.content …`
+  plus a 2 s `tts.response` clip): `audio content status` showed
+  `duck_db = -12.0` during the response, -4.5 mid-release, 0.0 after; the
+  `bus:content` tap recording measured -15.07 dBFS RMS pre-duck, -27.06 dBFS
+  RMS ducked (-11.99 dB delta), -15.05 dBFS post.
+- To complete the audible/mic part of the check: unplug the headset USB
+  charging cable, hold the power button ~3 s (RF mode), wait for the dongle
+  LED to turn solid white, then repeat `audio record --source local.default
+  --seconds 10 --out take.wav` (expect peaks well above -60 dBFS while
+  speaking) and `audio play …` (tone audible in the headset).
