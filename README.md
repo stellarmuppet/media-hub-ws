@@ -41,7 +41,7 @@ streams, built on HRX / Loom (`hrx-system`).
   remote is `ROCm/hrx-system`), `sources/hrx-library`
 - Reference port: `sources/qwen3-coder-next` (last model ported on this system; see `docs/setup.md`)
 - Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
-- Design draft (for review): [`sources/media-hub/docs/design/high-level-design.md`](sources/media-hub/docs/design/high-level-design.md)
+- Design (accepted v0): [`sources/media-hub/docs/design/high-level-design.md`](sources/media-hub/docs/design/high-level-design.md) ([ADRs](sources/media-hub/docs/design/adr/README.md))
 - Design status & resume notes: [`sources/media-hub/docs/design/status.md`](sources/media-hub/docs/design/status.md)
 - Qwen3-ASR port goal prompt (beads `sw-gra.1`–`sw-gra.5`): [`sources/media-hub/docs/goals/qwen3-asr-1.7b-port.md`](sources/media-hub/docs/goals/qwen3-asr-1.7b-port.md)
 - Model-implementation guide (required for porting agents): [`sources/media-hub/docs/guides/model-implementation-guide.md`](sources/media-hub/docs/guides/model-implementation-guide.md)
