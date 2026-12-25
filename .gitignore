@@ -20,3 +20,6 @@ __pycache__/
 /agents/*/scratch/
 /agents/*/tmp/
 /.sw/agents/
+
+# Local checkpoint copies/symlink targets (weights live in /archive; never commit).
+/checkpoints/

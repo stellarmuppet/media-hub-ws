@@ -15,8 +15,9 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 |------|--------|-----------------|-------|
 | `hrx-system` | `https://github.com/stellarmuppet/hrx-system.git` (origin), `https://github.com/ROCm/hrx-system.git` (upstream) | `main` @ `ad1e21cf40` | Our fork (adds C++ facades on top of upstream `ca2bea57ff`). Loom compiler/runtime/server (`loom-serve`) with speech synthesis and audio transcription services. Upstream changes (issues/branches/PRs in `ROCm/hrx-system`) require explicit human permission. |
 | `hrx-library` | `https://github.com/ROCm/hrx-loom-library.git` | `main` @ `8966651c` | Read-only upstream reference of Loom model packages; includes speech synthesis (`model/kyutai/pocket-tts`) and speech recognition (`model/moonshine-ai/moonshine-streaming-tiny`) packages. Do not push here without permission. |
-| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `939394c` | New software repository (private initially) owned by `stellarmuppet/media-hub`: design docs, later the hub software. |
+| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `1aea269` | New software repository (private initially) owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane; M2–M6 in progress). |
 | `qwen3-coder-next` | `https://github.com/stellarmuppet/qwen3-coder-next.git` | `main` @ `225f4e2` | Reference: the last model ported on this system (Loom/HRX model package with direct-C++ programs, motifs, service ABI, tests, porting + C++ authoring notes). Read-only reference for the media-hub model-implementation guide; has an additional remote branch `origin/live`. |
+| `qwen3-asr-loom` | `https://github.com/stellarmuppet/qwen3-asr-loom.git` | `main` @ `17ff05d` | Wave-1 ASR ladder port: `Qwen/Qwen3-ASR-1.7B` Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (accepted by human 2026-12-25; no scalar path needed). Code `76865c2`, benchmarks/host docs `17ff05d`; see package `docs/porting-notes.md`/`README.md`. |
 
 Clone commands:
 
@@ -94,6 +95,21 @@ HeadsetControl helper are documented in
   using the same `~/.local/bin/bv` binary. `bv --preview-pages` binds the first
   free port from 9000 upward, so with the 9000 service running it binds 9001.
 - Manage with `systemctl --user status|restart media-hub-beads-viewer.service`.
+
+## Archived ASR checkpoints (media-hub wave 1)
+
+- `Qwen/Qwen3-ASR-1.7B` revision `7278e1e70fe206f11671096ffdd38061171dd6e5`
+  (12 files, 4,703,114,308 bytes, Apache-2.0) archived read-only at
+  `/archive/checkpoints/huggingface/Qwen/Qwen3-ASR-1.7B/7278e1e70fe206f11671096ffdd38061171dd6e5/`
+  on 2026-12-24; manifest record
+  `huggingface/Qwen/Qwen3-ASR-1.7B@7278e1e70fe206f11671096ffdd38061171dd6e5`,
+  checksums `Qwen__Qwen3-ASR-1.7B__7278e1e7.sha256`; verified local NVMe copy
+  at `checkpoints/huggingface/Qwen/Qwen3-ASR-1.7B/7278e1e70fe206f11671096ffdd38061171dd6e5/`
+  (workspace-local `checkpoints/` is gitignored; weights never checked in).
+- Tokenizer asset for the Loom `huggingface-json` loader is sourced from
+  `Qwen/Qwen3-ASR-1.7B-hf` revision
+  `bcd2b5b7f32b480ab5790554cfa8347f246a14f3` (`tokenizer.json`, sha256
+  `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
 
 ## Asset / dataset archiving policy
 

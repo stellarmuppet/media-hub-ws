@@ -25,6 +25,12 @@ path = "sources/qwen3-coder-next"
 remote = "https://github.com/stellarmuppet/qwen3-coder-next.git"
 branch = "main"
 
+[[repositories]]
+name = "qwen3-asr-loom"
+path = "sources/qwen3-asr-loom"
+remote = "https://github.com/stellarmuppet/qwen3-asr-loom.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true
