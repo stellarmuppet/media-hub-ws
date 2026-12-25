@@ -39,8 +39,10 @@ streams, built on HRX / Loom (`hrx-system`).
 - Project software: `sources/media-hub` (`stellarmuppet/media-hub`)
 - Baseline/reference checkouts: `sources/hrx-system` (our fork; `upstream`
   remote is `ROCm/hrx-system`), `sources/hrx-library`
+- Reference port: `sources/qwen3-coder-next` (last model ported on this system; see `docs/setup.md`)
 - Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
 - Design draft (for review): [`sources/media-hub/docs/design/high-level-design.md`](sources/media-hub/docs/design/high-level-design.md)
+- Model-implementation guide (required for porting agents): [`sources/media-hub/docs/guides/model-implementation-guide.md`](sources/media-hub/docs/guides/model-implementation-guide.md)
 - Model prefetch helper (HF cache + `cache/loom`): `tools/prefetch-models.sh --dry-run core`
 - Task tracker: `.beads/` in this workspace (`programs/br/bin/br`, 0.7.6);
   use `sw-agent beads ...` for the canonical tracker. Web viewer:

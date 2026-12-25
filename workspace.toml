@@ -19,6 +19,12 @@ path = "sources/media-hub"
 remote = "https://github.com/stellarmuppet/media-hub.git"
 branch = "main"
 
+[[repositories]]
+name = "qwen3-coder-next"
+path = "sources/qwen3-coder-next"
+remote = "https://github.com/stellarmuppet/qwen3-coder-next.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true

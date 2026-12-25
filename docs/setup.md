@@ -15,7 +15,8 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 |------|--------|-----------------|-------|
 | `hrx-system` | `https://github.com/stellarmuppet/hrx-system.git` (origin), `https://github.com/ROCm/hrx-system.git` (upstream) | `main` @ `ad1e21cf40` | Our fork (adds C++ facades on top of upstream `ca2bea57ff`). Loom compiler/runtime/server (`loom-serve`) with speech synthesis and audio transcription services. Upstream changes (issues/branches/PRs in `ROCm/hrx-system`) require explicit human permission. |
 | `hrx-library` | `https://github.com/ROCm/hrx-loom-library.git` | `main` @ `8966651c` | Read-only upstream reference of Loom model packages; includes speech synthesis (`model/kyutai/pocket-tts`) and speech recognition (`model/moonshine-ai/moonshine-streaming-tiny`) packages. Do not push here without permission. |
-| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `bda0337` | New software repository (private initially) owned by `stellarmuppet/media-hub`. |
+| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `939394c` | New software repository (private initially) owned by `stellarmuppet/media-hub`: design docs, later the hub software. |
+| `qwen3-coder-next` | `https://github.com/stellarmuppet/qwen3-coder-next.git` | `main` @ `225f4e2` | Reference: the last model ported on this system (Loom/HRX model package with direct-C++ programs, motifs, service ABI, tests, porting + C++ authoring notes). Read-only reference for the media-hub model-implementation guide; has an additional remote branch `origin/live`. |
 
 Clone commands:
 
@@ -24,6 +25,7 @@ git clone https://github.com/stellarmuppet/hrx-system.git sources/hrx-system
 git -C sources/hrx-system remote add upstream https://github.com/ROCm/hrx-system.git
 git clone https://github.com/ROCm/hrx-loom-library.git sources/hrx-library
 git clone https://github.com/stellarmuppet/media-hub.git sources/media-hub
+git clone https://github.com/stellarmuppet/qwen3-coder-next.git sources/qwen3-coder-next
 ```
 
 The root `.gitignore` excludes `sources/*`, so checkouts stay independent and

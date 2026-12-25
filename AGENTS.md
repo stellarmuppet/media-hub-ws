@@ -53,6 +53,11 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   - `sources/hrx-library` — `ROCm/hrx-loom-library` read-only reference (speech
     and recognition model packages, e.g. `pocket-tts`, `moonshine-streaming-tiny`).
   - `sources/media-hub` — our new software repo (`stellarmuppet/media-hub`).
+  - `sources/qwen3-coder-next` — `stellarmuppet/qwen3-coder-next` reference checkout
+    (`main`): the last model ported on this system (Loom model package: direct
+    C++ programs, motifs, service ABI, tests, `docs/porting-notes.md`,
+    `docs/cxx-authoring-notes.md`). Read-only reference for the media-hub
+    model-implementation guide; don't develop media-hub code there.
 - **Owned repos**: make commits and push as appropriate to repositories in the
   `stellarmuppet` namespace (including this workspace). Preserve existing work;
   never commit other agents' dirty checkouts.
@@ -78,6 +83,9 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   /home/stella/media-hub-ws/programs/hrx-system-tools bazel <cmd>`. Codex CLI
   is not installed here, so `sw-agent start` named sessions are unavailable
   until it is; beads and `sw-*` tooling work.
+- **Model porting**: agents porting or adapting models for media-hub MUST
+  follow `sources/media-hub/docs/guides/model-implementation-guide.md` (based
+  on the `sources/qwen3-coder-next` port and `~/workspace/docs/porting/` notes).
 - **Asset/dataset archiving**: follow the machine-level `~/workspace` policy
   and `/archive/README.md`: stage under `/archive/staging/`, verify, promote to
   `/archive/datasets/<source>/<owner>/<repo>/<revision>/` (or
