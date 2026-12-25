@@ -153,3 +153,8 @@ media-hub M1 live check (`.tmp/m1-online`):
 
 Speech-level verification (peaks ~-27 dBFS RMS per the earlier 2026-12-24
 capture) just needs a record/monitor pass while speaking.
+
+Follow-up listening test: the first duck demo had static/chopping caused by
+content-sink prebuffer gaps (fixed: 80 ms prebuffer; tap analysis then showed
+max 1-sample zero runs and sine-slope-only sample deltas); with the fix the
+user reported the playback "sounded clean".
