@@ -42,6 +42,8 @@ streams, built on HRX / Loom (`hrx-system`).
 - Reference port: `sources/qwen3-coder-next` (last model ported on this system; see `docs/setup.md`)
 - Setup, tools, GPU allocation, beads and archive policy: [`docs/setup.md`](docs/setup.md)
 - Design draft (for review): [`sources/media-hub/docs/design/high-level-design.md`](sources/media-hub/docs/design/high-level-design.md)
+- Design status & resume notes: [`sources/media-hub/docs/design/status.md`](sources/media-hub/docs/design/status.md)
+- Qwen3-ASR port goal prompt (beads `sw-gra.1`–`sw-gra.5`): [`sources/media-hub/docs/goals/qwen3-asr-1.7b-port.md`](sources/media-hub/docs/goals/qwen3-asr-1.7b-port.md)
 - Model-implementation guide (required for porting agents): [`sources/media-hub/docs/guides/model-implementation-guide.md`](sources/media-hub/docs/guides/model-implementation-guide.md)
 - Model prefetch helper (HF cache + `cache/loom`): `tools/prefetch-models.sh --dry-run core`
 - Task tracker: `.beads/` in this workspace (`programs/br/bin/br`, 0.7.6);
