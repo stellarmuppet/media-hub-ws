@@ -31,6 +31,18 @@ path = "sources/qwen3-asr-loom"
 remote = "https://github.com/stellarmuppet/qwen3-asr-loom.git"
 branch = "main"
 
+[[repositories]]
+name = "granite-speech-loom"
+path = "sources/granite-speech-loom"
+remote = "https://github.com/stellarmuppet/granite-speech-loom.git"
+branch = "main"
+
+[[repositories]]
+name = "qwen3-tts-loom"
+path = "sources/qwen3-tts-loom"
+remote = "https://github.com/stellarmuppet/qwen3-tts-loom.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true
