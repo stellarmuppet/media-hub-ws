@@ -130,3 +130,26 @@ Tested `media-hub serve` with `[audio] backend = "pipewire"` (PipeWire
   LED to turn solid white, then repeat `audio record --source local.default
   --seconds 10 --out take.wav` (expect peaks well above -60 dBFS while
   speaking) and `audio play …` (tone audible in the headset).
+
+### Follow-up with headset powered on (2026-12-25)
+
+Headset powered on (RF link up: `headsetcontrol -b` battery 52%, mic
+unmuted; dongle `1b1c:2a08` only, no charging-cable USB device). Re-ran the
+media-hub M1 live check (`.tmp/m1-online`):
+
+- 10 s `audio record --source local.default`: 480,000 frames / 48 kHz mono,
+  peak -64.73 dBFS, RMS -81.89 dBFS (quiet room floor, per-second RMS
+  -79.7..-89.4 dBFS; no longer digital silence). `tap:mic.tap` snapshot
+  480,000 frames peak -63.86 dBFS / RMS -81.78 dBFS.
+- `audio monitor start` → 2 s → `stop`: 96,000 frames, 200 quanta, RMS -81.35
+  dBFS, peak -68.03 dBFS (active_quanta 0 below the -45 dBFS speech gate —
+  ambient noise only).
+- 2 s 440 Hz tone on `sfx.chime`: finished in 2.02 s; VOID sink `RUNNING`
+  with a `media-hub-playback` sink-input on sink 192 during playback.
+- Content-sink duck re-check: `content.status` duck_db 0.0 → -12.0 during a
+  2 s response → 0.0 after release; content-bus tap steady windows -15.1 →
+  -27.1 dBFS (~-12 dB).
+- Shutdown removed socket and `media_hub.content` sink cleanly.
+
+Speech-level verification (peaks ~-27 dBFS RMS per the earlier 2026-12-24
+capture) just needs a record/monitor pass while speaking.
