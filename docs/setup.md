@@ -15,11 +15,11 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 |------|--------|-----------------|-------|
 | `hrx-system` | `https://github.com/stellarmuppet/hrx-system.git` (origin), `https://github.com/ROCm/hrx-system.git` (upstream) | `main` @ `ad1e21cf40` | Our fork (adds C++ facades on top of upstream `ca2bea57ff`). Loom compiler/runtime/server (`loom-serve`) with speech synthesis and audio transcription services. Upstream changes (issues/branches/PRs in `ROCm/hrx-system`) require explicit human permission. |
 | `hrx-library` | `https://github.com/ROCm/hrx-loom-library.git` | `main` @ `8966651c` | Read-only upstream reference of Loom model packages; includes speech synthesis (`model/kyutai/pocket-tts`) and speech recognition (`model/moonshine-ai/moonshine-streaming-tiny`) packages. Do not push here without permission. |
-| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `1aea269` | New software repository (private initially) owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane; M2–M6 in progress). |
+| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `eb9db8a` | New software repository (private initially) owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane closed; M2 ready/next; M3–M6 blocked behind M2). Sibling model repos Qwen3-ASR, Granite and Qwen3-TTS are complete. |
 | `qwen3-coder-next` | `https://github.com/stellarmuppet/qwen3-coder-next.git` | `main` @ `225f4e2` | Reference: the last model ported on this system (Loom/HRX model package with direct-C++ programs, motifs, service ABI, tests, porting + C++ authoring notes). Read-only reference for the media-hub model-implementation guide; has an additional remote branch `origin/live`. |
-| `qwen3-asr-loom` | `https://github.com/stellarmuppet/qwen3-asr-loom.git` | `main` @ `af9ede7` | Wave-1 ASR ladder port + optimization pass: `Qwen/Qwen3-ASR-1.7B` Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (accepted by human 2026-12-25; no scalar path needed). Baseline code `76865c2`, benchmarks/Vulkan `44356f3`; optimization pass `52d2475` (WMMA tiled projections/conv, GEMV decode, flash decode attention, vectorized norms, parallel argmax) + docs/benchmarks `af9ede7` now meets W7900 2/8/20 s TTFS targets (`49.4/232.2/423.6 ms` p50) with unchanged WER; GPU/CPU/Vulkan validation under `gpu-lock`. See package `docs/porting-notes.md`/`README.md`. |
-| `granite-speech-loom` | `https://github.com/stellarmuppet/granite-speech-loom.git` | `main` @ `ab7c2ae` | Wave-2 fast/small ASR companion port (`sw-gra.6`): `ibm-granite/granite-speech-5.0-470m-turboctc` (multilingual 7 languages, Apache-2.0, CTC non-autoregressive) Loom recognition package. Scaffold repo (LICENSE/NOTICE/README/porting-notes) created + pushed 2026-12-25; implementation in progress; goal prompt `sources/media-hub/docs/goals/granite-speech-470m-port.md`. |
-| `qwen3-tts-loom` | `https://github.com/stellarmuppet/qwen3-tts-loom.git` | `main` @ `1801ebd` | TTS provider ladder first port (`sw-tts-nlt.1`, D19): Qwen3-TTS-12Hz family (0.6B/1.7B; Base clone, CustomVoice, VoiceDesign; Apache-2.0; speech ABI 2) Loom speech package. Scaffold repo (LICENSE/NOTICE/README/porting-notes) created + pushed 2026-12-25; implementation in progress; goal prompt `sources/media-hub/docs/goals/qwen3-tts-port.md`. |
+| `qwen3-asr-loom` | `https://github.com/stellarmuppet/qwen3-asr-loom.git` | `main` @ `91ad1cb` | Wave-1 ASR ladder port + optimization pass: `Qwen/Qwen3-ASR-1.7B` Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (accepted by human 2026-12-25; no scalar path needed). Baseline code `76865c2`, benchmarks/Vulkan `44356f3`; optimization pass `52d2475` (WMMA tiled projections/conv, GEMV decode, flash decode attention, vectorized norms, parallel argmax) + docs/benchmarks `af9ede7` now meets W7900 2/8/20 s TTFS targets (`49.4/232.2/423.6 ms` p50) with unchanged WER; GPU/CPU/Vulkan validation under `gpu-lock`. See package `docs/porting-notes.md`/`README.md`; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.38) at `91ad1cb`. |
+| `granite-speech-loom` | `https://github.com/stellarmuppet/granite-speech-loom.git` | `main` @ `47fed02` (port `bbce007`/`6b99a39` + opt `.12.2` `5f967a9`, `.12.1` `087206a`, `.12.3` `2b51e14`, `.12.4` `8f2627e` + README benchmarks/Generated-with `47fed02`; pushed to origin/main) | Wave-2 fast/small ASR companion port (`sw-gra.6`, closed; optimization `.12.1`–`.12.4` closed; lead re-ran under `gpu-lock`), P3 micro-fusions `.12.5`–`.12.8` deferred: `ibm-granite/granite-speech-5.0-470m-turboctc` (7 languages En/Fr/De/Es/Pt/It/Ja, Apache-2.0, CTC non-autoregressive) Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (same accepted wave-1 exception). 13 kernel unit cases + GPU access sanitizer pass; final GPU warm TTFS p50/p95 7.9/8.2 (1 s), 14.3/14.7 (8 s), 30.2/32.4 (15 s), 21.9/23.1 ms (20 s); CPU RTF 0.178–0.182; weighted WER 0.0430 (4 English clips, med_8s 0.10 BF16 near-tie); ~0.95 GB weights; workgroup FFT log-mel (2.93 ms → 28.8 µs). README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.31) at `47fed02`. See package `docs/porting-notes.md`/`README.md`; goal prompt `sources/media-hub/docs/goals/granite-speech-470m-port.md`. |
+| `qwen3-tts-loom` | `https://github.com/stellarmuppet/qwen3-tts-loom.git` | `main` @ `c0f35bd` (implementation `b704c36` + benchmark/docs `714ccc1` + opt pass 1 `0efa43b` + opt pass 2 `388daec` + opt pass 3 `7e5977c` + README benchmarks/generated `c0f35bd`; pushed to origin/main 2026-12-25 @ `c0f35bd`) | TTS provider ladder first port (`sw-tts-nlt.1`, D19): Qwen3-TTS-12Hz 1.7B CustomVoice/VoiceDesign/Base (x-vector) Loom speech ABI 2 package on gfx11 + `x86:avx2`. Implemented and validated V1–V5: tokenizer exact, codec 76.01 dB native-F32 SNR, Base x-vector corr 0.999998; compile 325/325 (159 roots) + isolated bench 16/16 + unit/sanitizer 4/4 + smoke/boundary + loom-fetch serving; V3 GPU clean WER 0.0/stressed 0.0106/Chinese CER 0.0 (numbers/names review set documented), CPU subset parity 0.0; V4 35-clip blind bake-off incl. Pocket TTS baseline at `scratch/bakeoff/` (lead reviewed: no obvious quality issues; formal ratings deferred); V5 GPU TTFA p50 372–392 ms, baseline RTF 1.38/1.79/2.39; opt pass 1 (`sw-tts-nlt.2.1` compact decoder context, `0efa43b`) -> RTF 0.812/0.828/0.866; opt pass 2 (`sw-tts-nlt.2.2` common fusions, `388daec`) -> RTF 0.772/0.786/0.819; opt pass 3 (`sw-tts-nlt.2.3` tiled F32 conv/linear kernels, `7e5977c`) -> RTF 0.525/0.529/0.551 short/medium/long with bit-exact PCM (28/28 V3 WAVs) and TTFA p50 289–299 ms, CPU RTF ~15.1–15.7; optimization passes 1–3 (`sw-tts-nlt.2.1/.2.2/.2.3`) complete/closed; architecture follow-up `sw-tts-nlt.2.4` open (P2 future). Six checkpoints archived read-only; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.33) at `c0f35bd`; goal prompt `sources/media-hub/docs/goals/qwen3-tts-port.md`. |
 
 Clone commands:
 
@@ -112,6 +112,53 @@ HeadsetControl helper are documented in
   `Qwen/Qwen3-ASR-1.7B-hf` revision
   `bcd2b5b7f32b480ab5790554cfa8347f246a14f3` (`tokenizer.json`, sha256
   `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
+- `ibm-granite/granite-speech-5.0-470m-turboctc` revision
+  `b8e0718e5b6d70b2e079add8a07c7689c95b89f1` (14 files, 949,344,542 bytes,
+  Apache-2.0, 2026-10-21 multilingual 7-language release; `model.safetensors`
+  sha256 `5b569c3744c42a9172ac976881539926b66176d03fbaaa3c51b5d2960067f6fc`,
+  `tokenizer.json` sha256
+  `a1c3ca763ce0690faf0df3456365358547acfdf766122c9e4a69be8e8708042e`)
+  archived read-only at
+  `/archive/checkpoints/huggingface/ibm-granite/granite-speech-5.0-470m-turboctc/b8e0718e5b6d70b2e079add8a07c7689c95b89f1/`
+  on 2026-12-25; manifest record
+  `huggingface/ibm-granite/granite-speech-5.0-470m-turboctc@b8e0718e5b6d70b2e079add8a07c7689c95b89f1`,
+  checksums `ibm-granite__granite-speech-5.0-470m-turboctc__b8e0718e.sha256`;
+  verified local NVMe copy at
+  `checkpoints/huggingface/ibm-granite/granite-speech-5.0-470m-turboctc/b8e0718e5b6d70b2e079add8a07c7689c95b89f1/`.
+  Package: `sources/granite-speech-loom` (`stellarmuppet/granite-speech-loom`
+  `main` @ `47fed02`).
+
+## Archived TTS checkpoints (media-hub Qwen3-TTS-12Hz port, sw-tts-nlt.1)
+
+- Archived read-only 2026-12-25 under `/archive/checkpoints/huggingface/Qwen/`
+  with per-file checksums in `/archive/manifests/checksums/` and manifest
+  records in `/archive/manifests/assets.jsonl` (verified zero write bits):
+  - `Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice` @
+    `0c0e3051f131929182e2c023b9537f8b1c68adfe` (checksums
+    `Qwen__Qwen3-TTS-12Hz-1.7B-CustomVoice__0c0e3051.sha256`)
+  - `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` @
+    `5ecdb67327fd37bb2e042aab12ff7391903235d3` (checksums
+    `Qwen__Qwen3-TTS-12Hz-1.7B-VoiceDesign__5ecdb673.sha256`)
+  - `Qwen/Qwen3-TTS-12Hz-1.7B-Base` @
+    `fd4b254389122332181a7c3db7f27e918eec64e3` (checksums
+    `Qwen__Qwen3-TTS-12Hz-1.7B-Base__fd4b2543.sha256`)
+  - `Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice` @
+    `85e237c12c027371202489a0ec509ded67b5e4b5` (checksums
+    `Qwen__Qwen3-TTS-12Hz-0.6B-CustomVoice__85e237c1.sha256`)
+  - `Qwen/Qwen3-TTS-12Hz-0.6B-Base` @
+    `5d83992436eae1d760afd27aff78a71d676296fc` (checksums
+    `Qwen__Qwen3-TTS-12Hz-0.6B-Base__5d839924.sha256`)
+  - `Qwen/Qwen3-TTS-Tokenizer-12Hz` @
+    `7dd38ad4e9bad454aae9cd937d0cd577604fe229` (checksums
+    `Qwen__Qwen3-TTS-Tokenizer-12Hz__7dd38ad4.sha256`)
+  All six repos are Apache-2.0/ungated, sourced from the verified HF cache
+  snapshots; weights/tokenizers are never committed to `qwen3-tts-loom`.
+  Package: `sources/qwen3-tts-loom` (`stellarmuppet/qwen3-tts-loom`, registered
+  in `workspace.toml`); tokenizer asset for the Loom `huggingface-json` loader
+  comes from `Qwen/Qwen3-ASR-1.7B-hf` @
+  `bcd2b5b7f32b480ab5790554cfa8347f246a14f3` (`tokenizer.json`, sha256
+  `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
+  Verification helper: `sources/qwen3-tts-loom/tools/verify_checkpoint.py`.
 
 ## Asset / dataset archiving policy
 
