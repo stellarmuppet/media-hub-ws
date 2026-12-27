@@ -17,6 +17,20 @@
 
 # Workspace notices
 
+## 2026-12-27 — Persistent Gabby loom-serve stack (overrides prior stopped-live advice)
+
+The per-user systemd `loom-serve-live.service`
+(`/home/stella/workspace/systemd/loom-serve-live.service`) is **enabled and
+active** on `127.0.0.1:8080` for the duration while Gabby is being designed:
+Qwen4 `Qwen/Qwen4-35B-A3B` (`fp8-paged-dflash2`) on GPU 1 / pool `qwen4`,
+plus Granite Speech 470M (`default`), Qwen3-ASR-1.7B (`cold`) and
+Qwen3-TTS-12Hz-1.7B (`custom`) on GPU 0 / pool `media`. Config files:
+`~/workspace/systemd/loom-serve-gabby-{devices,qwen4,granite,qwen3-asr,qwen3-tts}.json`.
+The old POC media-hub/loom-serve on 8787/18084 are stopped. While the service
+is active it owns GPU 1; stop/coordinate it before ad-hoc GPU 1 work under
+`tools/gpu-lock`. Media-hub proper work is paused; see
+`docs/design/gabby.md` (workspace root) for the Gabby harness design draft.
+
 ## 2026-12-25 — GPU 1 exclusive lock: use `tools/gpu-lock`
 
 All GPU 1 (`amdgpu://1`) functional and performance work by agents in this

@@ -87,10 +87,23 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   - Numbering trap: the amdgpu/Loom index and the Linux DRM card index are
     reversed here (`amdgpu://1` = DRM `card0`; `amdgpu://0` = DRM `card1`).
     Verify with `tools/gpu-lock status` and `~/workspace/gpus.md`.
-  - The global `loom-serve-live.service` in `~/workspace` was stopped and
-    disabled on 2026-12-24 to free GPU 1; do not re-enable it (final deployment
-    belongs to the machine-level agent). Before GPU work read `sw-agent motd`
-    (and ack its current hash) and check GPU processes/VRAM.
+  - **2026-12-27 user override:** the user systemd `loom-serve-live.service`
+    in `~/workspace` is now **enabled and active** on `127.0.0.1:8080` for the
+    duration, serving the Gabby stack persistently: Qwen4
+    (`Qwen/Qwen4-35B-A3B`, preset `fp8-paged-dflash2`) on GPU 1/pool `qwen4`,
+    plus Granite Speech 470M (`default`), Qwen3-ASR-1.7B (`cold`), and
+    Qwen3-TTS-12Hz-1.7B (`custom`) on GPU 0/pool `media` (configs
+    `/home/stella/workspace/systemd/loom-serve-gabby-*.json`). The earlier POC
+    `media-hub`/`loom-serve` on 8787/18084 were stopped. While the service is
+    active it owns GPU 1; coordinate/stop it before ad-hoc GPU 1 work under
+    `gpu-lock`. Before GPU work read `sw-agent motd` (and ack its current
+    hash) and check GPU processes/VRAM.
+  - **Gabby harness in design:** media-hub proper work is paused; dedicated
+    real-time agent harness design is `docs/design/gabby.md` (workspace root
+    repo, Draft 0.1). Starter agent-integration beads `sw-fr2.6`,
+    `sw-3g9.8`, `sw-gra.13` are closed as superseded; no Gabby implementation
+    beads yet (tasking after design review). Planned fresh repo
+    `stellarmuppet/gabby` at `sources/gabby` when work begins.
 - **GPU 1 exclusive lock (`tools/gpu-lock`)**: multiple agents share GPU 1, so
   every **primary-LLM (GPU 1)** functional or performance activity MUST be
   wrapped in

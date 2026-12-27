@@ -68,10 +68,29 @@ require Codex; beads work directly through `sw-agent beads` / `br`.
     `~/workspace/gpus.md`.)
   - Historical media validations recorded below (2026-12-25/26) were run on
     GPU 1 before this split; they remain same-card W7900 measurements.
-- On 2026-12-24 the global `loom-serve-live.service` (port 8080, served from
-  `~/workspace`) was **stopped and disabled** for user `stella` to release GPU 1
-  (VRAM usage dropped to ~45 MB). Do not re-enable it from this workspace;
-  final deployment arrangement belongs to the machine-level agent.
+- **2026-12-27 (user direction — overrides ~/workspace-level advice):** the
+  per-user systemd `loom-serve-live.service` (source
+  `/home/stella/workspace/systemd/loom-serve-live.service`) is **enabled and
+  active** on `127.0.0.1:8080` with grants
+  `conversation+management+telemetry`, serving the persistent **Gabby** model
+  stack with two device groups/pools:
+  `/home/stella/workspace/systemd/loom-serve-gabby-devices.json` (`gpu1` ->
+  `amdgpu://1`, pool `qwen4` 44 GiB; `gpu0` -> `amdgpu://0`, pool `media`
+  16 GiB; `cpu` -> `task`). Deployments
+  `/home/stella/workspace/systemd/loom-serve-gabby-*.json`:
+  `Qwen/Qwen4-35B-A3B` (`fp8-paged-dflash2`, `sources/qwen4-loom/model.json`,
+  `checkpoint_capacity=16`, `session_cache_capacity=8`,
+  `prefix_cache_capacity=4`, `cache_target_bytes=1 GiB`, `max_sessions=8`,
+  GPU1), Granite Speech 470M (`default`, GPU0), Qwen3-ASR-1.7B (`cold`, GPU0),
+  Qwen3-TTS-12Hz-1.7B (`custom`, GPU0). The old manually started POC
+  `media-hub` (8787) and POC `loom-serve` (18084) were stopped; the legacy
+  `loom-serve-live-deployment.json` Qwen3-Coder-Next deployment is not
+  mounted. Machine ledger updated in `~/workspace/loom-serving.md` and
+  `~/workspace/live.md`.
+- While `loom-serve-live.service` is running it owns GPU 1 (Qwen4 stays
+  resident; `tools/gpu-lock status` will show GPU 1 in use). Ad-hoc GPU 1
+  development/benchmarks must coordinate or stop the service and use
+  `tools/gpu-lock`; media models stay on GPU 0 without `gpu-lock`.
 - `amdgpu.runpm=0`, 90 GiB GTT/TTM limits, and 204 W power caps remain as
   documented in `~/workspace/gpus.md`.
 
@@ -241,6 +260,30 @@ modes (`sw-aw7.5`/`.6`). Media/streaming models use GPU 0 (`amdgpu://0`, no
   `bcd2b5b7f32b480ab5790554cfa8347f246a14f3` (`tokenizer.json`, sha256
   `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
   Verification helper: `sources/qwen3-tts-loom/tools/verify_checkpoint.py`.
+
+## Gabby harness (2026-12-27, design draft)
+
+- Media-hub proper work (including streaming/voice/surface follow-ups) is
+  **paused** while we design and build a dedicated real-time agent harness,
+  provisionally **Gabby**, in a fresh owned repo under `stellarmuppet`
+  (planned `sources/gabby`, not created yet; tasking deferred until the design
+  is accepted).
+- Workspace-level design document: [`docs/design/gabby.md`](design/gabby.md)
+  (Draft 0.1, open questions in §12). It specifies `utturn` utterance-level
+  ASR (Granite fast + Qwen3-ASR quality) and Qwen3-TTS, Qwen4 via local
+  `loom-serve` with named checkpoints/cache hints, session/persona storage,
+  event-driven sub-daemons, live user-agent data model, compaction, and
+  observability.
+- Starter media-hub agent-integration beads are closed as superseded by
+  Gabby: `sw-fr2.6` (M5 agents/OpenCode adapter/content routing),
+  `sw-3g9.8` (wire Qwen4 into media-hub chat role/web surface), `sw-gra.13`
+  (live ASR policy for agents). Existing media-hub epics/tasks remain open
+  but paused; no Gabby implementation beads have been created yet.
+- Persistent model serving for Gabby is described in "Machine / GPU
+  allocation" above (`loom-serve-live.service` on `:8080`).
+- Observability: `systemctl --user status loom-serve-live.service`; Loom
+  `/v1/status`, `/v1/models`, `/logz`; Gabby will keep canonical structured
+  logs in its home directory (default `~/.gabby`, see design §4.2).
 
 ## Asset / dataset archiving policy
 
