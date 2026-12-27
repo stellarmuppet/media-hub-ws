@@ -58,6 +58,11 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
     C++ programs, motifs, service ABI, tests, `docs/porting-notes.md`,
     `docs/cxx-authoring-notes.md`). Read-only reference for the media-hub
     model-implementation guide; don't develop media-hub code there.
+  - `sources/qwen4-loom` — `stellarmuppet/qwen4-loom` owned repo (bootstrap
+    `afe6d29`): C++/loomcxx Loom text package for Qwen4-35B-A3B using the
+    publisher's native FP8 checkpoint + host-paged expert caching, the primary
+    LLM on GPU 1. Port goal prompt:
+    `sources/media-hub/docs/goals/qwen4-port.md` (epic `sw-3g9`).
 - **Owned repos**: make commits and push as appropriate to repositories in the
   `stellarmuppet` namespace (including this workspace). Preserve existing work;
   never commit other agents' dirty checkouts.

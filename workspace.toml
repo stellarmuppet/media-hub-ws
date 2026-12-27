@@ -43,6 +43,12 @@ path = "sources/qwen3-tts-loom"
 remote = "https://github.com/stellarmuppet/qwen3-tts-loom.git"
 branch = "main"
 
+[[repositories]]
+name = "qwen4-loom"
+path = "sources/qwen4-loom"
+remote = "https://github.com/stellarmuppet/qwen4-loom.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true

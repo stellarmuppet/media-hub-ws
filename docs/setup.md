@@ -15,11 +15,12 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 |------|--------|-----------------|-------|
 | `hrx-system` | `https://github.com/stellarmuppet/hrx-system.git` (origin), `https://github.com/ROCm/hrx-system.git` (upstream) | `main` @ `ad1e21cf40` | Our fork (adds C++ facades on top of upstream `ca2bea57ff`). Loom compiler/runtime/server (`loom-serve`) with speech synthesis and audio transcription services. Upstream changes (issues/branches/PRs in `ROCm/hrx-system`) require explicit human permission. |
 | `hrx-library` | `https://github.com/ROCm/hrx-loom-library.git` | `main` @ `8966651c` | Read-only upstream reference of Loom model packages; includes speech synthesis (`model/kyutai/pocket-tts`) and speech recognition (`model/moonshine-ai/moonshine-streaming-tiny`) packages. Do not push here without permission. |
-| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `c86e8b6` | New software repository owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane closed; M2 model plane in progress — Loom HTTP clients, role registry, `models.*` RPC, `talk` voice POC spike with OpenCode/OpenRouter chat + Granite live ASR + Qwen3-TTS; primary web surface plan/tasks epic `sw-0jb` next; M3–M6 after). Sibling model repos Qwen3-ASR, Granite and Qwen3-TTS are complete. |
+| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `81450f4` | New software repository owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane closed; M2 model plane in progress — Loom HTTP clients, role registry, `models.*` RPC, `talk` voice POC spike with OpenCode/OpenRouter chat + Granite live ASR + Qwen3-TTS; primary web surface plan/tasks epic `sw-0jb` next; M3–M6 after). Sibling model repos Qwen3-ASR, Granite and Qwen3-TTS are complete. |
 | `qwen3-coder-next` | `https://github.com/stellarmuppet/qwen3-coder-next.git` | `main` @ `225f4e2` | Reference: the last model ported on this system (Loom/HRX model package with direct-C++ programs, motifs, service ABI, tests, porting + C++ authoring notes). Read-only reference for the media-hub model-implementation guide; has an additional remote branch `origin/live`. |
 | `qwen3-asr-loom` | `https://github.com/stellarmuppet/qwen3-asr-loom.git` | `main` @ `91ad1cb` | Wave-1 ASR ladder port + optimization pass: `Qwen/Qwen3-ASR-1.7B` Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (accepted by human 2026-12-25; no scalar path needed). Baseline code `76865c2`, benchmarks/Vulkan `44356f3`; optimization pass `52d2475` (WMMA tiled projections/conv, GEMV decode, flash decode attention, vectorized norms, parallel argmax) + docs/benchmarks `af9ede7` now meets W7900 2/8/20 s TTFS targets (`49.4/232.2/423.6 ms` p50) with unchanged WER; GPU/CPU/Vulkan validation under `gpu-lock`. See package `docs/porting-notes.md`/`README.md`; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.38) at `91ad1cb`. |
 | `granite-speech-loom` | `https://github.com/stellarmuppet/granite-speech-loom.git` | `main` @ `47fed02` (port `bbce007`/`6b99a39` + opt `.12.2` `5f967a9`, `.12.1` `087206a`, `.12.3` `2b51e14`, `.12.4` `8f2627e` + README benchmarks/Generated-with `47fed02`; pushed to origin/main) | Wave-2 fast/small ASR companion port (`sw-gra.6`, closed; optimization `.12.1`–`.12.4` closed; lead re-ran under `gpu-lock`), P3 micro-fusions `.12.5`–`.12.8` deferred: `ibm-granite/granite-speech-5.0-470m-turboctc` (7 languages En/Fr/De/Es/Pt/It/Ja, Apache-2.0, CTC non-autoregressive) Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (same accepted wave-1 exception). 13 kernel unit cases + GPU access sanitizer pass; final GPU warm TTFS p50/p95 7.9/8.2 (1 s), 14.3/14.7 (8 s), 30.2/32.4 (15 s), 21.9/23.1 ms (20 s); CPU RTF 0.178–0.182; weighted WER 0.0430 (4 English clips, med_8s 0.10 BF16 near-tie); ~0.95 GB weights; workgroup FFT log-mel (2.93 ms → 28.8 µs). README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.31) at `47fed02`. See package `docs/porting-notes.md`/`README.md`; goal prompt `sources/media-hub/docs/goals/granite-speech-470m-port.md`. |
 | `qwen3-tts-loom` | `https://github.com/stellarmuppet/qwen3-tts-loom.git` | `main` @ `c0f35bd` (implementation `b704c36` + benchmark/docs `714ccc1` + opt pass 1 `0efa43b` + opt pass 2 `388daec` + opt pass 3 `7e5977c` + README benchmarks/generated `c0f35bd`; pushed to origin/main 2026-12-25 @ `c0f35bd`) | TTS provider ladder first port (`sw-tts-nlt.1`, D19): Qwen3-TTS-12Hz 1.7B CustomVoice/VoiceDesign/Base (x-vector) Loom speech ABI 2 package on gfx11 + `x86:avx2`. Implemented and validated V1–V5: tokenizer exact, codec 76.01 dB native-F32 SNR, Base x-vector corr 0.999998; compile 325/325 (159 roots) + isolated bench 16/16 + unit/sanitizer 4/4 + smoke/boundary + loom-fetch serving; V3 GPU clean WER 0.0/stressed 0.0106/Chinese CER 0.0 (numbers/names review set documented), CPU subset parity 0.0; V4 35-clip blind bake-off incl. Pocket TTS baseline at `scratch/bakeoff/` (lead reviewed: no obvious quality issues; formal ratings deferred); V5 GPU TTFA p50 372–392 ms, baseline RTF 1.38/1.79/2.39; opt pass 1 (`sw-tts-nlt.2.1` compact decoder context, `0efa43b`) -> RTF 0.812/0.828/0.866; opt pass 2 (`sw-tts-nlt.2.2` common fusions, `388daec`) -> RTF 0.772/0.786/0.819; opt pass 3 (`sw-tts-nlt.2.3` tiled F32 conv/linear kernels, `7e5977c`) -> RTF 0.525/0.529/0.551 short/medium/long with bit-exact PCM (28/28 V3 WAVs) and TTFA p50 289–299 ms, CPU RTF ~15.1–15.7; optimization passes 1–3 (`sw-tts-nlt.2.1/.2.2/.2.3`) complete/closed; architecture follow-up `sw-tts-nlt.2.4` open (P2 future). Six checkpoints archived read-only; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.33) at `c0f35bd`; goal prompt `sources/media-hub/docs/goals/qwen3-tts-port.md`. |
+| `qwen4-loom` | `https://github.com/stellarmuppet/qwen4-loom.git` | `main` @ `afe6d29` (bootstrap scaffold) | Owned primary-LLM port repo (`sw-3g9` epic): `Qwen/Qwen4-35B-A3B` native E4M3FN block-scaled FP8 + host expert caching/PLE file-window paging, direct C++/loomcxx Loom text ABI 2 package on GPU 1 (`amdgpu://1`, single-card under `gpu-lock`) + x86-64 CPU (`task`/`x86:avx2`). Checkpoints verified/archived read-only (below); goal prompt `sources/media-hub/docs/goals/qwen4-port.md`; port in progress. |
 
 Clone commands:
 
@@ -136,6 +137,40 @@ HeadsetControl helper are documented in
   `checkpoints/huggingface/ibm-granite/granite-speech-5.0-470m-turboctc/b8e0718e5b6d70b2e079add8a07c7689c95b89f1/`.
   Package: `sources/granite-speech-loom` (`stellarmuppet/granite-speech-loom`
   `main` @ `47fed02`).
+
+## Archived Qwen4 checkpoints (primary LLM port, sw-3g9)
+
+Verified 2026-12-27 against the Qwen4 preview `fp8-paged-dflash2`
+`model.json.lock` (36 files, 83,827,704,570 bytes; SHA-256 checked before and
+after staging) and archived read-only under `/archive` (manifest records +
+per-file checksums `Qwen__Qwen4-35B-A3B__c93e56b8.sha256`,
+`Qwen__Qwen4-35B-A3B-FP8__96ea0a85.sha256`,
+`RadixArk__Qwen4-35B-A3B-Dflash2__162f0a55.sha256`):
+
+- `Qwen/Qwen4-35B-A3B` @ `c93e56b88723044caa5fb44d752795e41f7a0cc8`
+  (Apache-2.0; package-required BF16 subset: shards `model-00001`–`model-00011`
+  + `tokenizer-compat/tokenizer.json`, 12 files, 42,072,048,010 bytes;
+  package's PLE shard `@checkpoint/model-00011` is stored at top level in the
+  archive, locally under `ple/`):
+  `/archive/checkpoints/huggingface/Qwen/Qwen4-35B-A3B/c93e56b88723044caa5fb44d752795e41f7a0cc8/`
+- `Qwen/Qwen4-35B-A3B-FP8` @ `96ea0a8503cae69ab63ba4710bce595e50d2998e`
+  (Apache-2.0; native E4M3FN 128×128 block-scaled FP8 with F32 scales, 23
+  shards `model-00011`–`model-00033`, 40,965,330,208 bytes):
+  `/archive/checkpoints/huggingface/Qwen/Qwen4-35B-A3B-FP8/96ea0a8503cae69ab63ba4710bce595e50d2998e/`
+- `RadixArk/Qwen4-35B-A3B-Dflash2` @ `162f0a55c9d0649a91eaf7d4514df15f6c5c95c8`
+  (Apache-2.0; `model.safetensors` draft, 790,326,352 bytes):
+  `/archive/checkpoints/huggingface/RadixArk/Qwen4-35B-A3B-Dflash2/162f0a55c9d0649a91eaf7d4514df15f6c5c95c8/`
+- Reference Loom preview package documents/programs (materialized from
+  `ROCm/hrx-loom-library` `users/benvanik/qwen-sparse-preview` @
+  `3ba5ed1d`; original fetch env `hrx-system` @ `f04968a93c`, `hrx-library` @
+  `bb410fcb`; 114 files, 1,493,483 bytes) archived read-only at
+  `/archive/artifacts/qwen4-35b-a3b-loom-preview/3ba5ed1db46998eb75c963b125515dfdd6132a08/`
+  (checksums `qwen4-35b-a3b-loom-preview__3ba5ed1d.sha256`). Local fetched
+  package (weights + package) remains at
+  `/home/stella/workspace/models/qwen4-35b-a3b/fp8-paged-dflash2/`.
+  Package: `sources/qwen4-loom` (`stellarmuppet/qwen4-loom` `main` @
+  `afe6d29` scaffold); goal prompt
+  `sources/media-hub/docs/goals/qwen4-port.md`.
 
 ## Archived TTS checkpoints (media-hub Qwen3-TTS-12Hz port, sw-tts-nlt.1)
 
