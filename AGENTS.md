@@ -62,7 +62,16 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
     `afe6d29`): C++/loomcxx Loom text package for Qwen4-35B-A3B using the
     publisher's native FP8 checkpoint + host-paged expert caching, the primary
     LLM on GPU 1. Port goal prompt:
-    `sources/media-hub/docs/goals/qwen4-port.md` (epic `sw-3g9`).
+    `sources/media-hub/docs/goals/qwen4-port.md` (epic `sw-3g9`). A parallel
+    agent owns this lane; do not touch until review time.
+  - `sources/loom-serve-voice` — `stellarmuppet/loom-serve-voice` owned repo
+    (bootstrap `e8cf284`): experimental **reference streaming voice server**
+    (`loom.stream.v1` candidate protocol aligned with Loom native continuing
+    recognition stream semantics) expected to be **subsumed by upstream
+    `loom-serve`**, not a permanent fork. Follows upstream hrx-system
+    conventions/Bazel build; docs `README.md`, `docs/protocol.md`,
+    `docs/upstream-alignment.md`, `docs/spike.md`; plan
+    `sources/media-hub/docs/design/streaming-audio.md` (epic `sw-aw7`).
 - **Owned repos**: make commits and push as appropriate to repositories in the
   `stellarmuppet` namespace (including this workspace). Preserve existing work;
   never commit other agents' dirty checkouts.
@@ -113,6 +122,21 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   /home/stella/media-hub-ws/programs/hrx-system-tools bazel <cmd>`. Codex CLI
   is not installed here, so `sw-agent start` named sessions are unavailable
   until it is; beads and `sw-*` tooling work.
+- **Streaming audio is now first-class (2026-12-27, ADR-0008, epic `sw-aw7`):**
+  prior guidance avoiding streaming audio / independent streaming wire work is
+  obsolete. Build/align the `loom-serve-voice` reference server (candidate
+  `loom.stream.v1`: continuing audio, credits/EOF, transcript revisions,
+  activity intervals, generic `observation` scores; server emits observations,
+  hub/decision layer owns policy), first backend Moonshine Streaming Tiny
+  (existing MIT Loom package), model fan-out later. Granite 470M and
+  Qwen3-ASR-1.7B need **half-streaming** modes (feed packets to encode/cache,
+  fast final at commit); Qwen3-ASR may become default ASR with Granite fast
+  fallback optimizing time-to-first-token/audio. Consult lead on concrete
+  design after prototype; no upstream `hrx-system`/ROCm writes without
+  approval. Streaming/media models run on GPU 0 (`amdgpu://0`, no
+  `gpu-lock`); GPU 1 / `qwen4-loom` stay Qwen4-only. Plan:
+  `sources/media-hub/docs/design/streaming-audio.md`, research:
+  `docs/design/audio-endpointing-research.md`.
 - **Model porting**: agents porting or adapting models for media-hub MUST
   follow `sources/media-hub/docs/guides/model-implementation-guide.md` (based
   on the `sources/qwen3-coder-next` port and `~/workspace/docs/porting/` notes).

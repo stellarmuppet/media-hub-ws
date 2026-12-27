@@ -49,6 +49,12 @@ path = "sources/qwen4-loom"
 remote = "https://github.com/stellarmuppet/qwen4-loom.git"
 branch = "main"
 
+[[repositories]]
+name = "loom-serve-voice"
+path = "sources/loom-serve-voice"
+remote = "https://github.com/stellarmuppet/loom-serve-voice.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true
