@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""gpu-lock: cooperative exclusive lock for GPU 1 (media-hub-ws).
+"""gpu-lock: cooperative exclusive lock for GPU 1, the primary LLM card.
 
-Runs a command under an advisory, kernel-managed exclusive lock on GPU 1
-(`amdgpu://1`, PCI 0000:4c:00.0). Intended for every GPU functional or
-performance activity by agents in this workspace so concurrent ports/tests
-serialize cleanly instead of contending on VRAM, power budget, or ports.
+GPU 1 (`amdgpu://1` / `rdna://1`, PCI 0000:4c:00.0, DRM card0) is the primary
+compute card and is dedicated to the primary LLM (Qwen4) during development.
+Runs a command under an advisory, kernel-managed exclusive lock on GPU 1 so
+concurrent LLM agents serialize cleanly instead of contending on VRAM, power
+budget, or ports. LLM work must be constrained to GPU 1 (never span GPU 0).
+
+GPU 0 (`amdgpu://0` / `rdna://0`, PCI 0000:23:00.0, DRM card1) is the display
+card and hosts media models (ASR, TTS, speech, etc.) alongside the desktop;
+media workloads do not take this lock and are ignored by GPU 1 preflight when
+they explicitly target GPU 0.
 
 Design for zero manual unlocking:
   `gpu-lock run ... -- CMD` acquires an exclusive `flock(2)` on the lock file,
@@ -38,7 +44,8 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_LOCK = ROOT / ".locks" / "gpu1.lock"
-GPU_PCI = "0000:4c:00.0"
+GPU1_PCI = "0000:4c:00.0"
+GPU0_PCI = "0000:23:00.0"
 IDLE_VRAM_BYTES = 512 * 1024 * 1024  # 512 MiB; idle compute GPU baseline ~50 MiB
 IDLE_BUSY_PERCENT = 10
 GPU_PROC_BASENAMES = ("loom-serve", "loom-benchmark", "loom-run", "loom-serve-sandbox")
@@ -68,11 +75,12 @@ def read_int(path: pathlib.Path) -> int | None:
         return None
 
 
-def gpu_status() -> dict:
-    """Read GPU 1 status from sysfs (no GPU tooling needed)."""
+def card_status(pci: str, uri: str, role: str) -> dict:
+    """Read one card's status from sysfs (no GPU tooling needed)."""
     info: dict = {
-        "pci": GPU_PCI,
-        "uri": "amdgpu://1",
+        "pci": pci,
+        "uri": uri,
+        "role": role,
         "drm_card": None,
         "vram_total_bytes": None,
         "vram_used_bytes": None,
@@ -88,7 +96,7 @@ def gpu_status() -> dict:
                 uevent = (dev / "uevent").read_text()
             except OSError:
                 continue
-            if f"PCI_SLOT_NAME={GPU_PCI}" not in uevent:
+            if f"PCI_SLOT_NAME={pci}" not in uevent:
                 continue
             info["drm_card"] = card.name
             info["vram_total_bytes"] = read_int(dev / "mem_info_vram_total")
@@ -103,6 +111,16 @@ def gpu_status() -> dict:
                     info["temp_c"] = round(temp / 1000.0, 1)
             break
     return info
+
+
+def gpu_status() -> dict:
+    """GPU 1 = primary LLM compute card (amdgpu://1, PCI 4c:00.0, DRM card0)."""
+    return card_status(GPU1_PCI, "amdgpu://1", "primary LLM compute")
+
+
+def media_gpu_status() -> dict:
+    """GPU 0 = display card + media models (amdgpu://0, PCI 23:00.0, DRM card1)."""
+    return card_status(GPU0_PCI, "amdgpu://0", "display/media")
 
 
 def _ancestors() -> set[int]:
@@ -123,13 +141,59 @@ def _ancestors() -> set[int]:
     return pids
 
 
-def other_gpu_processes() -> list[dict]:
-    """Best-effort find of other Loom GPU workloads (not our own ancestry)."""
+def classify_loom_args(args: list[str]) -> str:
+    """Classify a matched Loom command line as 'cpu', 'gpu0', or 'gpu1'.
+
+    Explicit GPU 0 device targets are display/media workloads and do not
+    contend for the GPU 1 LLM lock. CPU-only runs are ignored as before.
+    Anything explicit on GPU 1, unspecified, or using a multi-device
+    `--devices` group is treated as a potential GPU 1 contender.
+    """
+    explicit: list[str] = []
+    cpu_only = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--no-gpu":
+            cpu_only = True
+        elif arg.startswith("--device="):
+            explicit.append(arg.split("=", 1)[1])
+        elif arg == "--device" and i + 1 < len(args):
+            explicit.append(args[i + 1])
+            i += 1
+        elif arg.startswith("--devices="):
+            explicit.append("devices-group")
+        elif arg == "--devices":
+            explicit.append("devices-group")
+            if i + 1 < len(args):
+                i += 1
+        i += 1
+
+    def is_cpu(value: str) -> bool:
+        return value in ("task", "cpu") or value.startswith("task/")
+
+    def is_gpu0(value: str) -> bool:
+        return value in ("amdgpu://0", "rdna://0", "gpu0")
+
+    if explicit:
+        if all(is_cpu(value) for value in explicit):
+            return "cpu"
+        if all(is_gpu0(value) for value in explicit):
+            return "gpu0"
+        return "gpu1"
+    if cpu_only:
+        return "cpu"
+    return "gpu1"
+
+
+def scan_loom_processes() -> tuple[list[dict], list[dict]]:
+    """Best-effort scan: returns (gpu1_contenders, gpu0_media_processes)."""
     skip = _ancestors()
-    found: list[dict] = []
+    gpu1: list[dict] = []
+    media: list[dict] = []
     proc = pathlib.Path("/proc")
     if not proc.is_dir():
-        return found
+        return gpu1, media
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
@@ -151,25 +215,37 @@ def other_gpu_processes() -> list[dict]:
         )
         if not match:
             continue
-        # CPU-only runs (--device=task / --no-gpu) do not contend for GPU 1.
-        cpu_only = "--no-gpu" in args
-        for i, arg in enumerate(args):
-            if arg == "--device=task" or arg == "--device=cpu":
-                cpu_only = True
-            elif arg == "--device" and i + 1 < len(args) and args[i + 1] in ("task", "cpu"):
-                cpu_only = True
-        if cpu_only:
+        kind = classify_loom_args(args)
+        if kind == "cpu":
             continue
-        found.append({"pid": pid, "cmdline": " ".join(args)[:240]})
-    return found
+        item = {"pid": pid, "cmdline": " ".join(args)[:240], "device_class": kind}
+        if kind == "gpu0":
+            media.append(item)
+        else:
+            gpu1.append(item)
+    return gpu1, media
+
+
+def other_gpu_processes() -> list[dict]:
+    """Loom processes that may use GPU 1 (contenders for the LLM lock)."""
+    gpu1, _media = scan_loom_processes()
+    return gpu1
+
+
+def other_media_processes() -> list[dict]:
+    """Loom processes explicitly on GPU 0 (display/media; not GPU 1 blockers)."""
+    _gpu1, media = scan_loom_processes()
+    return media
 
 
 def preflight() -> tuple[bool, list[str], dict]:
     info = gpu_status()
+    media_info = media_gpu_status()
     procs = other_gpu_processes()
+    media_procs = other_media_processes()
     reasons: list[str] = []
     if info["drm_card"] is None:
-        reasons.append("could not find GPU 1 DRM card for PCI " + GPU_PCI)
+        reasons.append("could not find GPU 1 DRM card for PCI " + GPU1_PCI)
     used = info["vram_used_bytes"]
     if used is not None and used > IDLE_VRAM_BYTES:
         reasons.append(f"GPU 1 VRAM in use: {used / (1024**3):.2f} GiB")
@@ -178,10 +254,19 @@ def preflight() -> tuple[bool, list[str], dict]:
         reasons.append(f"GPU 1 busy: {busy}%")
     if procs:
         reasons.append(
-            "other Loom GPU process(es): "
+            "other GPU 1 Loom process(es): "
             + ", ".join(f"{p['pid']}:{p['cmdline']}" for p in procs[:4])
         )
-    return (not reasons), reasons, {"gpu": info, "other_processes": procs}
+    return (
+        not reasons,
+        reasons,
+        {
+            "gpu": info,
+            "media_gpu": media_info,
+            "other_processes": procs,
+            "media_processes": media_procs,
+        },
+    )
 
 
 def read_meta(fd: int) -> dict | None:
@@ -276,9 +361,26 @@ def cmd_status(args: argparse.Namespace) -> int:
     used_s = f"{used / (1024**3):.2f} GiB" if used is not None else "?"
     total_s = f"{total / (1024**3):.2f} GiB" if total is not None else "?"
     print(
-        f"gpu1: {gpu['drm_card'] or '?'} pci={gpu['pci']} vram_used={used_s}/{total_s} "
-        f"busy={gpu['gpu_busy_percent']}% power_cap={gpu['power_cap_watts']}W temp={gpu['temp_c']}C"
+        f"gpu1: primary LLM compute ({gpu['drm_card'] or '?'} pci={gpu['pci']} uri={gpu['uri']}) "
+        f"vram_used={used_s}/{total_s} busy={gpu['gpu_busy_percent']}% "
+        f"power_cap={gpu['power_cap_watts']}W temp={gpu['temp_c']}C"
     )
+    media = pf.get("media_gpu", {})
+    if media:
+        m_used = media.get("vram_used_bytes")
+        m_total = media.get("vram_total_bytes")
+        m_used_s = f"{m_used / (1024**3):.2f} GiB" if m_used is not None else "?"
+        m_total_s = f"{m_total / (1024**3):.2f} GiB" if m_total is not None else "?"
+        print(
+            f"gpu0: display/media ({media.get('drm_card') or '?'} pci={media.get('pci')} uri={media.get('uri')}; not locked) "
+            f"vram_used={m_used_s}/{m_total_s} busy={media.get('gpu_busy_percent')}% "
+            f"power_cap={media.get('power_cap_watts')}W temp={media.get('temp_c')}C"
+        )
+    if pf.get("media_processes"):
+        print(
+            "media processes on gpu0 (not GPU 1 blockers): "
+            + ", ".join(f"{p['pid']}:{p['cmdline'][:100]}" for p in pf["media_processes"][:4])
+        )
     print(f"idle: {'yes' if ok else 'NO — ' + '; '.join(reasons)}")
     return 0
 
@@ -294,7 +396,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
             f"busy={gpu['gpu_busy_percent']}% power_cap={gpu['power_cap_watts']}W"
         )
         if ok:
-            print("preflight: OK (GPU 1 looks idle)")
+            print("preflight: OK (GPU 1 primary-LLM card looks idle; GPU 0 media processes ignored)")
         else:
             print("preflight: NOT IDLE: " + "; ".join(reasons))
     return 0 if ok else 4
@@ -327,14 +429,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         stream = sys.stderr
         if mode == "benchmark" and not args.allow_busy:
             print(
-                "gpu-lock: refusing benchmark run: GPU 1 is not idle: "
+                "gpu-lock: refusing benchmark run: GPU 1 (primary LLM) is not idle: "
                 + "; ".join(reasons)
                 + " (use --allow-busy to override; results may be invalid)",
                 file=stream,
             )
             return 4
         print(
-            "gpu-lock: WARNING: GPU 1 is not idle: "
+            "gpu-lock: WARNING: GPU 1 (primary LLM) is not idle: "
             + "; ".join(reasons)
             + (" (continuing: --allow-busy)" if args.allow_busy else " (functional mode continues)"),
             file=stream,
@@ -406,7 +508,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         os.close(fd)
         return 2
     print(
-        f"gpu-lock: acquired gpu1 lock ({format_meta(meta)}); executing {cmd[0]}",
+        f"gpu-lock: acquired gpu1 lock [primary LLM] ({format_meta(meta)}); executing {cmd[0]}",
         file=sys.stderr,
     )
     sys.stdout.flush()
@@ -451,7 +553,7 @@ def add_run_args(p: argparse.ArgumentParser) -> None:
 def build_run_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="gpu-lock run",
-        description="Run a command holding the exclusive GPU 1 lock; auto-releases on exit/kill",
+        description="Run a command holding the exclusive GPU 1 (primary LLM) lock; auto-releases on exit/kill",
         usage="gpu-lock run --owner OWNER [--bead ID] [--mode functional|benchmark] "
         "[--purpose TEXT] [--timeout SECONDS] [--allow-busy] -- CMD [ARGS...]",
         epilog=(
@@ -467,9 +569,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gpu-lock",
         description=(
-            "Exclusive flock-based lock for GPU 1 (amdgpu://1). Wrap a command "
-            "with `gpu-lock run ... -- CMD`; the kernel releases the lock "
-            "automatically when CMD exits or is killed (even SIGKILL)."
+            "Exclusive flock-based lock for GPU 1 (amdgpu://1), the primary LLM "
+            "card (Qwen4). Wrap LLM development/benchmark commands with "
+            "`gpu-lock run ... -- CMD` constrained to GPU 1; the kernel releases "
+            "the lock automatically when CMD exits or is killed (even SIGKILL). "
+            "Media models (ASR/TTS) run on GPU 0 (amdgpu://0) without this lock."
         ),
         epilog=(
             "Exit codes: run propagates CMD's exit code; 2 usage/exec; "
@@ -479,18 +583,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--lock-file", default=None, help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="subcommand", required=True)
 
-    p_status = sub.add_parser("status", help="Show lock holder and GPU 1 idle state")
+    p_status = sub.add_parser("status", help="Show lock holder and GPU 1 (LLM) / GPU 0 (media) state")
     p_status.add_argument("--json", action="store_true")
     p_status.add_argument("--lock-file", default=None, help=argparse.SUPPRESS)
     p_status.set_defaults(func=cmd_status)
 
-    p_pf = sub.add_parser("preflight", help="Check whether GPU 1 looks idle (exit 4 if busy)")
+    p_pf = sub.add_parser("preflight", help="Check whether GPU 1 LLM card looks idle (exit 4 if busy)")
     p_pf.add_argument("--json", action="store_true")
     p_pf.set_defaults(func=cmd_preflight)
 
     p_run = sub.add_parser(
         "run",
-        help="Run a command holding the exclusive GPU 1 lock; auto-releases on exit/kill",
+        help="Run a command holding the exclusive GPU 1 (primary LLM) lock; auto-releases on exit/kill",
         usage="gpu-lock run --owner OWNER [--bead ID] [--mode functional|benchmark] "
         "[--purpose TEXT] [--timeout SECONDS] [--allow-busy] -- CMD [ARGS...]",
     )

@@ -61,21 +61,35 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
 - **Owned repos**: make commits and push as appropriate to repositories in the
   `stellarmuppet` namespace (including this workspace). Preserve existing work;
   never commit other agents' dirty checkouts.
-- **GPU**: primary compute GPU 1 (`amdgpu://1` / `rdna://1` / `0000:4c:00.0`)
-  is dedicated to media-hub development. GPU 0 is the display GPU. The global
-  `loom-serve-live.service` in `~/workspace` was stopped and disabled on
-  2026-12-24 to free GPU 1; do not re-enable it (final deployment belongs to
-  the machine-level agent). Before GPU work read `sw-agent motd` (and ack its
-  current hash) and check GPU processes/VRAM.
-- **GPU 1 exclusive lock (`tools/gpu-lock`)**: multiple agents share the host,
-  so every GPU 1 functional or performance activity MUST be wrapped in
+- **GPU allocation (2026-12-27, user)**:
+  - **GPU 1** (`amdgpu://1` / `rdna://1`, PCI `0000:4c:00.0`, DRM `card0`; also
+    "Card1" in amdgpu/amd-smi numbering) is the **primary compute card** and is
+    **dedicated to the primary LLM (Qwen4)**. Primary LLM work must stay
+    constrained to this card only (single-device `--device=amdgpu://1`; never
+    span both cards).
+  - **GPU 0** (`amdgpu://0` / `rdna://0`, PCI `0000:23:00.0`, DRM `card1`; also
+    "Card0" / display card) is the display card and now also hosts **media
+    models** (ASR, TTS, speech, etc.) alongside the desktop.
+  - Numbering trap: the amdgpu/Loom index and the Linux DRM card index are
+    reversed here (`amdgpu://1` = DRM `card0`; `amdgpu://0` = DRM `card1`).
+    Verify with `tools/gpu-lock status` and `~/workspace/gpus.md`.
+  - The global `loom-serve-live.service` in `~/workspace` was stopped and
+    disabled on 2026-12-24 to free GPU 1; do not re-enable it (final deployment
+    belongs to the machine-level agent). Before GPU work read `sw-agent motd`
+    (and ack its current hash) and check GPU processes/VRAM.
+- **GPU 1 exclusive lock (`tools/gpu-lock`)**: multiple agents share GPU 1, so
+  every **primary-LLM (GPU 1)** functional or performance activity MUST be
+  wrapped in
   `tools/gpu-lock run --owner <agent> --bead <id> --mode functional|benchmark -- <command...>`
   (the tool is on `PATH` via `tools/`). Wrap the whole GPU lifecycle (server
   start + wait ready + tests/bench + cleanup) in one `run`; use a unique port
   per agent when CPU servers overlap. The lock is a kernel `flock` held by the
   wrapped process and **auto-releases on normal exit, crash, or `kill -9`** —
   no manual unlock. Check `tools/gpu-lock status` / `preflight`; benchmark
-  mode refuses a busy GPU 1 unless `--allow-busy`. CPU-only work
+  mode refuses a busy GPU 1 unless `--allow-busy`. **Media models (ASR, TTS,
+  etc.) run on GPU 0 without `gpu-lock`** — do not put media workloads on
+  GPU 1 and do not use `gpu-lock` for them (`gpu-lock` preflight ignores
+  explicit `--device=amdgpu://0` / `rdna://0` media processes). CPU-only work
   (`--device=task`, compiles, docs) does not take the GPU lock. Never bypass
   or point the lock elsewhere; see `docs/gpu-lock.md`.
 - **Beads**: canonical tracker is this workspace's `.beads/` (prefix `sw`),
@@ -97,6 +111,9 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
 - **Model porting**: agents porting or adapting models for media-hub MUST
   follow `sources/media-hub/docs/guides/model-implementation-guide.md` (based
   on the `sources/qwen3-coder-next` port and `~/workspace/docs/porting/` notes).
+  Media model ports (ASR, TTS, speech, etc.) target **GPU 0** (`amdgpu://0`)
+  with no `gpu-lock`; primary LLM ports (Qwen4) target **GPU 1**
+  (`amdgpu://1`) under `tools/gpu-lock`, constrained to that card.
 - **Asset/dataset archiving**: follow the machine-level `~/workspace` policy
   and `/archive/README.md`: stage under `/archive/staging/`, verify, promote to
   `/archive/datasets/<source>/<owner>/<repo>/<revision>/` (or

@@ -15,7 +15,7 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 |------|--------|-----------------|-------|
 | `hrx-system` | `https://github.com/stellarmuppet/hrx-system.git` (origin), `https://github.com/ROCm/hrx-system.git` (upstream) | `main` @ `ad1e21cf40` | Our fork (adds C++ facades on top of upstream `ca2bea57ff`). Loom compiler/runtime/server (`loom-serve`) with speech synthesis and audio transcription services. Upstream changes (issues/branches/PRs in `ROCm/hrx-system`) require explicit human permission. |
 | `hrx-library` | `https://github.com/ROCm/hrx-loom-library.git` | `main` @ `8966651c` | Read-only upstream reference of Loom model packages; includes speech synthesis (`model/kyutai/pocket-tts`) and speech recognition (`model/moonshine-ai/moonshine-streaming-tiny`) packages. Do not push here without permission. |
-| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `ab72133` | New software repository owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane closed; M2 model plane in progress — Loom HTTP clients, role registry, `models.*` RPC, `talk` voice POC spike with OpenCode/OpenRouter chat + Granite live ASR + Qwen3-TTS; primary web surface plan/tasks epic `sw-0jb` next; M3–M6 after). Sibling model repos Qwen3-ASR, Granite and Qwen3-TTS are complete. |
+| `media-hub` | `https://github.com/stellarmuppet/media-hub.git` | `main` @ `c86e8b6` | New software repository owned by `stellarmuppet/media-hub`: design docs + v0 implementation (Rust workspace: M0 foundations, M1 audio plane closed; M2 model plane in progress — Loom HTTP clients, role registry, `models.*` RPC, `talk` voice POC spike with OpenCode/OpenRouter chat + Granite live ASR + Qwen3-TTS; primary web surface plan/tasks epic `sw-0jb` next; M3–M6 after). Sibling model repos Qwen3-ASR, Granite and Qwen3-TTS are complete. |
 | `qwen3-coder-next` | `https://github.com/stellarmuppet/qwen3-coder-next.git` | `main` @ `225f4e2` | Reference: the last model ported on this system (Loom/HRX model package with direct-C++ programs, motifs, service ABI, tests, porting + C++ authoring notes). Read-only reference for the media-hub model-implementation guide; has an additional remote branch `origin/live`. |
 | `qwen3-asr-loom` | `https://github.com/stellarmuppet/qwen3-asr-loom.git` | `main` @ `91ad1cb` | Wave-1 ASR ladder port + optimization pass: `Qwen/Qwen3-ASR-1.7B` Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (accepted by human 2026-12-25; no scalar path needed). Baseline code `76865c2`, benchmarks/Vulkan `44356f3`; optimization pass `52d2475` (WMMA tiled projections/conv, GEMV decode, flash decode attention, vectorized norms, parallel argmax) + docs/benchmarks `af9ede7` now meets W7900 2/8/20 s TTFS targets (`49.4/232.2/423.6 ms` p50) with unchanged WER; GPU/CPU/Vulkan validation under `gpu-lock`. See package `docs/porting-notes.md`/`README.md`; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.38) at `91ad1cb`. |
 | `granite-speech-loom` | `https://github.com/stellarmuppet/granite-speech-loom.git` | `main` @ `47fed02` (port `bbce007`/`6b99a39` + opt `.12.2` `5f967a9`, `.12.1` `087206a`, `.12.3` `2b51e14`, `.12.4` `8f2627e` + README benchmarks/Generated-with `47fed02`; pushed to origin/main) | Wave-2 fast/small ASR companion port (`sw-gra.6`, closed; optimization `.12.1`–`.12.4` closed; lead re-ran under `gpu-lock`), P3 micro-fusions `.12.5`–`.12.8` deferred: `ibm-granite/granite-speech-5.0-470m-turboctc` (7 languages En/Fr/De/Es/Pt/It/Ja, Apache-2.0, CTC non-autoregressive) Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (same accepted wave-1 exception). 13 kernel unit cases + GPU access sanitizer pass; final GPU warm TTFS p50/p95 7.9/8.2 (1 s), 14.3/14.7 (8 s), 30.2/32.4 (15 s), 21.9/23.1 ms (20 s); CPU RTF 0.178–0.182; weighted WER 0.0430 (4 English clips, med_8s 0.10 BF16 near-tie); ~0.95 GB weights; workgroup FFT log-mel (2.93 ms → 28.8 µs). README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.31) at `47fed02`. See package `docs/porting-notes.md`/`README.md`; goal prompt `sources/media-hub/docs/goals/granite-speech-470m-port.md`. |
@@ -53,10 +53,19 @@ require Codex; beads work directly through `sw-agent beads` / `br`.
 ## Machine / GPU allocation
 
 - Physical GPU ledger: `~/workspace/gpus.md`.
-- **GPU 1** (`amdgpu://1` / `rdna://1` / PCI `0000:4c:00.0`, DRM `card0`) is the
-  primary compute GPU and is dedicated to `media-hub-ws` development.
-- **GPU 0** (`0000:23:00.0`, DRM `card1`) is the display GPU; do not use it for
-  compute.
+- **GPU allocation (2026-12-27, user):**
+  - **GPU 1** (`amdgpu://1` / `rdna://1` / PCI `0000:4c:00.0`, DRM `card0`;
+    "Card1") is the primary compute card and is dedicated to the **primary LLM
+    (Qwen4)**, constrained to that card; agent LLM development uses
+    `tools/gpu-lock`.
+  - **GPU 0** (`amdgpu://0` / `rdna://0` / PCI `0000:23:00.0`, DRM `card1`;
+    "Card0"/display card) hosts the desktop and **media models** (ASR, TTS,
+    speech, etc.) alongside it; media workloads use `--device=amdgpu://0`
+    without `gpu-lock` and must not use GPU 1. (Loom/amdgpu index and DRM card
+    index are reversed on this host; verify with `tools/gpu-lock status` and
+    `~/workspace/gpus.md`.)
+  - Historical media validations recorded below (2026-12-25/26) were run on
+    GPU 1 before this split; they remain same-card W7900 measurements.
 - On 2026-12-24 the global `loom-serve-live.service` (port 8080, served from
   `~/workspace`) was **stopped and disabled** for user `stella` to release GPU 1
   (VRAM usage dropped to ~45 MB). Do not re-enable it from this workspace;
