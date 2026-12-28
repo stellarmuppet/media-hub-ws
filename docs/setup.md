@@ -21,7 +21,7 @@ analysis/design → build workflow. It is based on `hrx-system` (HRX / Loom).
 | `granite-speech-loom` | `https://github.com/stellarmuppet/granite-speech-loom.git` | `main` @ `51f683a` (half-streaming; earlier port `bbce007`/`6b99a39` + opt `.12.2` `5f967a9`, `.12.1` `087206a`, `.12.3` `2b51e14`, `.12.4` `8f2627e` + README benchmarks/Generated-with `47fed02`) | Wave-2 fast/small ASR companion port (`sw-gra.6`, closed; optimization `.12.1`–`.12.4` closed; lead re-ran under `gpu-lock`), P3 micro-fusions `.12.5`–`.12.8` deferred: `ibm-granite/granite-speech-5.0-470m-turboctc` (7 languages En/Fr/De/Es/Pt/It/Ja, Apache-2.0, CTC non-autoregressive) Loom recognition package validated on gfx11 (`amdgpu://1`) and CPU (`task`/`x86:avx2`); `x86:scalar` blocked by compiler gap LOWERING/034 (same accepted wave-1 exception). 13 kernel unit cases + GPU access sanitizer pass; final GPU warm TTFS p50/p95 7.9/8.2 (1 s), 14.3/14.7 (8 s), 30.2/32.4 (15 s), 21.9/23.1 ms (20 s); CPU RTF 0.178–0.182; weighted WER 0.0430 (4 English clips, med_8s 0.10 BF16 near-tie); ~0.95 GB weights; workgroup FFT log-mel (2.93 ms → 28.8 µs). README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.31) at `47fed02`. **Half-streaming `sw-aw7.5` closed @ `51f683a` (code `22e2a82`)**: `streaming`/`streaming_cpu` presets (half_streaming option) encode complete 128-token blocks/cache greedy CTC ids while speech streams, EOF finalizes trailing partial block once, cold default unchanged; GPU 0 commit-final ~17.1 ms vs cold ~38.7 ms (20 s), CPU ~1.72 s vs ~4.40 s; full golden/chunk/boundary/guard/reset/cancel tests; 10.24 s block non-causality architectural limit documented. See package `docs/porting-notes.md`/`README.md`; goal prompt `sources/media-hub/docs/goals/granite-speech-470m-port.md`. |
 | `qwen3-tts-loom` | `https://github.com/stellarmuppet/qwen3-tts-loom.git` | `main` @ `c0f35bd` (implementation `b704c36` + benchmark/docs `714ccc1` + opt pass 1 `0efa43b` + opt pass 2 `388daec` + opt pass 3 `7e5977c` + README benchmarks/generated `c0f35bd`; pushed to origin/main 2026-12-25 @ `c0f35bd`) | TTS provider ladder first port (`sw-tts-nlt.1`, D19): Qwen3-TTS-12Hz 1.7B CustomVoice/VoiceDesign/Base (x-vector) Loom speech ABI 2 package on gfx11 + `x86:avx2`. Implemented and validated V1–V5: tokenizer exact, codec 76.01 dB native-F32 SNR, Base x-vector corr 0.999998; compile 325/325 (159 roots) + isolated bench 16/16 + unit/sanitizer 4/4 + smoke/boundary + loom-fetch serving; V3 GPU clean WER 0.0/stressed 0.0106/Chinese CER 0.0 (numbers/names review set documented), CPU subset parity 0.0; V4 35-clip blind bake-off incl. Pocket TTS baseline at `scratch/bakeoff/` (lead reviewed: no obvious quality issues; formal ratings deferred); V5 GPU TTFA p50 372–392 ms, baseline RTF 1.38/1.79/2.39; opt pass 1 (`sw-tts-nlt.2.1` compact decoder context, `0efa43b`) -> RTF 0.812/0.828/0.866; opt pass 2 (`sw-tts-nlt.2.2` common fusions, `388daec`) -> RTF 0.772/0.786/0.819; opt pass 3 (`sw-tts-nlt.2.3` tiled F32 conv/linear kernels, `7e5977c`) -> RTF 0.525/0.529/0.551 short/medium/long with bit-exact PCM (28/28 V3 WAVs) and TTFA p50 289–299 ms, CPU RTF ~15.1–15.7; optimization passes 1–3 (`sw-tts-nlt.2.1/.2.2/.2.3`) complete/closed; architecture follow-up `sw-tts-nlt.2.4` open (P2 future). Six checkpoints archived read-only; README "Generated with" attestation (DeepSeek V4.1 Flash 1214 via OpenRouter, session cost $1.33) at `c0f35bd`; goal prompt `sources/media-hub/docs/goals/qwen3-tts-port.md`. |
 | `qwen4-loom` | `https://github.com/stellarmuppet/qwen4-loom.git` | `main` @ `bf96191` (production 256K-context presets; core port/optimization/DFlash2 `febb8b4`) | Owned primary-LLM port repo (`sw-3g9` epic): `Qwen/Qwen4-35B-A3B` native E4M3FN block-scaled FP8 + host expert caching/PLE file-window paging, direct C++/loomcxx Loom text ABI 2 package on GPU 1 (`amdgpu://1`) + x86-64 CPU (`task`/`x86:avx2`). Port/optimization/DFlash2 validated (`febb8b4`); **production card update `bf96191`**: `context_capacity=262144` (256K) on all presets, default `max_tokens=32768` (`262144` longctx); model is owned for Gabby integration (persistent `loom-serve-live.service` serves `fp8-paged-dflash2` on GPU1; see `docs/design/gabby.md`). Checkpoints verified/archived read-only (below); goal prompt `sources/media-hub/docs/goals/qwen4-port.md`. |
-| `gabby` | `https://github.com/stellarmuppet/gabby.git` | `main` @ `13a1a8b` (M5 barge-in/cancel/switch/fork) | Owned dedicated real-time agent harness repo (epic `sw-ec0`, tasks `.1`–`.8`; design `docs/design/gabby.md` Draft 0.2, goal prompt `docs/goals/gabby.md`): unified Rust/Bazel `rules_rust` codebase laid out like a C++ project (not crate farm), placeholder modules `src/{core,control,protocol,store,loom,daemons,config}`, `bin/{gabbyd,gabby}`, `tests`, `web/` debug UI skeleton, design snapshot; `./scripts/ci.sh` passes `//tests:skeleton_test`. Qwen4 256K on GPU1 + Granite/Qwen3-ASR/Qwen3-TTS on GPU0 persistent via `loom-serve-live.service` (:8080); base crate additions require human confirmation. |
+| `gabby` | `https://github.com/stellarmuppet/gabby.git` | `main` @ `a151115` (M7 complete) | Owned dedicated real-time agent harness repo (epic `sw-ec0`, tasks `.1`–`.8`; design `docs/design/gabby.md` Draft 0.2, goal prompt `docs/goals/gabby.md`): unified Rust/Bazel `rules_rust` codebase laid out like a C++ project (not crate farm), placeholder modules `src/{core,control,protocol,store,loom,daemons,config}`, `bin/{gabbyd,gabby}`, `tests`, `web/` debug UI skeleton, design snapshot; `./scripts/ci.sh` passes `//tests:skeleton_test`. Qwen4 256K on GPU1 + Granite/Qwen3-ASR/Qwen3-TTS on GPU0 persistent via `loom-serve-live.service` (:8080); base crate additions require human confirmation. |
 | `loom-serve-voice` | `https://github.com/stellarmuppet/loom-serve-voice.git` | `main` @ `7591e62` (protocol shell + fixture server + Moonshine backend + C++ importer/cancel lifecycle fixes) | Owned **reference streaming voice server** (`sw-aw7` epic, ADR-0008): upstream-aligned `loom.stream.v1` candidate (continuing audio credits/EOF, transcript revisions, activity intervals, generic `observation` scores), Apache-2.0 WITH LLVM-exception + upstream Bazel/format conventions; expected to be **subsumed by upstream `loom-serve`** (not a permanent fork). `sw-aw7.1` @ `aaae625`: fixture protocol shell + RFC6455 `/v1/stream` server + conformance tests (`./scripts/ci.sh` 5 tests). `sw-aw7.2` @ `1f2b3b1`: Moonshine Streaming Tiny continuing-input backend over upstream native recognition stream service on GPU 0 `amdgpu://0` (no `gpu-lock`), transcript-only wire profile (`input_credit_frames=320`, `max_input_frames=655360`, 4 resident slots), native `native_*_ms` stats, `scripts/moonshine_smoke.py` client; GPU 0 evidence: exact reference transcript on 3.84 s `short.pcm`, open->complete ~1.29–1.35 s, first transcript ~0.09–0.17 s, concurrent/partial/silence/fixture coexistence, SIGTERM exit 0. Prototype host links upstream `@hrx` implementation targets via local override + temporary `--nocheck_visibility` (input to `.4` upstream alignment; no `hrx-system` edits). **`.3` closed @ `4732e73`** (media-hub `[models.roles.asr_stream]` client/policy + web Tap-to-Start worker, tests + GPU0 live smoke); **`.5`/`.6` closed** (`granite-speech-loom@51f683a`, `qwen3-asr-loom@508c5b7`; CPU performance sweeps for `.6` descoped per user direction); **`@7591e62` host fixes**: links C++ importer (`--@hrx//loom/config/import:enable=cxx`) so `.cxx` cards work directly (Granite `streaming` verified ~117 ms open→complete exact transcript on GPU0) and retires cancelled/errored native rows via owner pump (6 sequential cancel/reopen cycles). Next: `.4` upstream alignment consult and `.7` EOU/activity fan-out. Docs `README.md`, `docs/protocol.md`, `docs/upstream-alignment.md`, `docs/spike.md`; plan `sources/media-hub/docs/design/streaming-audio.md`. |
 
 Clone commands:
@@ -262,7 +262,7 @@ modes (`sw-aw7.5`/`.6`). Media/streaming models use GPU 0 (`amdgpu://0`, no
   `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
   Verification helper: `sources/qwen3-tts-loom/tools/verify_checkpoint.py`.
 
-## Gabby harness (2026-12-28, M5 barge-in/cancel/switch/fork landed)
+## Gabby harness (2026-12-28, M7 packaging/CLI/schema runbook/full live smoke landed — all M0–M7 complete)
 
 - Media-hub proper work (including streaming/voice/surface follow-ups) is
   **paused** while we build the dedicated real-time agent harness **Gabby** in
@@ -420,8 +420,63 @@ modes (`sw-aw7.5`/`.6`). Media/streaming models use GPU 0 (`amdgpu://0`, no
   rev2, switch `mic1` to fork, fork reply "You asked me to say hello again —
   hello!" rev3, bootstrap context_blob rev1; histories `[turn,barge_in]` /
   `[turn,barge_in,turn]` / `[compaction]`. Docs
-  `sources/gabby/docs/barge-in-switching.md`. Next: `sw-ec0.7` (M6 compaction/
-  token budgeting 256K).
+  `sources/gabby/docs/barge-in-switching.md`.
+- **M6 compaction + 256K token budgeting landed** (`sw-ec0.7` closed;
+  `sources/gabby` `17510d4`, pushed `main`): pure `evaluate_budget` against
+  exact Loom `input_tokens` (defaults soft 80% 209,715 / hard 90% 235,929 +
+  output headroom 32,768 configurable); before-turn/after-commit
+  `context.budget` events/logs; soft-threshold cooperative compaction after
+  turn commit overlapping TTS playback; hard-budget forced compaction blocking
+  before turn then retrying the same turn against the compacted blob; admin/
+  test `context_compact {mode}` trigger; compaction model turn with separate
+  ephemeral instruction + typed `compaction.commit` summary tool; candidate
+  `<context-ack/>` verification before commit; atomic archive
+  (`history-archive/<old_rev>.jsonl`), immutable snapshot, single `compaction`
+  context blob replacing history with `system.txt`/`turn_suffix.txt`
+  unchanged; checkpoint pin + `RebuildingContext` rebuild fallback with
+  explicit `cache_rebuilt`/`cache_error`; non-cancellable/not-bargable
+  `Compacting` with queued utterances waiting/coalesce/cancel-group, pending
+  barge-in recorded after commit; cumulative compaction stats/events,
+  `SessionView.compaction`, `ContextStats` thresholds/headroom/stats, UI mode
+  selector/trigger/status. Tests 15/15; live smoke temp `gabbyd` `:18095`
+  against persistent `:8080` (service untouched all 4 ready): turns rev1/rev2,
+  admin forced compaction rev3 post_tokens 1223 archive
+  `history-archive/2.jsonl` summary preserved green tea/seven, follow-up
+  correct answer rev4; instructions identical. Docs
+  `sources/gabby/docs/compaction-budgeting.md`. Next: `sw-ec0.8` (M7).
+- **M7 packaging/CLI/schema runbook/full live smoke landed** (`sw-ec0.8`
+  closed; `sources/gabby` `a151115`, pushed `main`): `packaging/gabbyd.service`
+  + `scripts/install.sh` installed/enabled/started user service
+  `~/.config/systemd/user/gabbyd.service` (active, `127.0.0.1:8090`,
+  `GABBY_HOME=~/.gabby`, config preserved/seeded from example, ExecStartPre
+  `gabbyd --check`; only Gabby paths, never touches `loom-serve-live.service`
+  or `~/workspace` configs). `store::open_persona_readonly` +
+  `gabby status/log --follow/watch/queue/compaction` JSON diagnostics without
+  mutating live daemon active turns; schema upgrade runbook
+  `docs/schema-upgrade.md` + `schema_upgrade_test` exercising real built
+  binaries on v0/v99 fixtures (hard-fail exit 2 + `daemon.schema_invalid`,
+  backup/transactional/idempotent upgrade, newer-schema refusal, read-only
+  inspection safety); sanitized control markup from error events;
+  persona-scoped Loom session/checkpoint keys (`gabby-<persona>--<session>`)
+  fixing cross-persona collisions; extension ack requests include line
+  discipline + reworded prompt for reliable Qwen4 `<context-ack/>`; CLI/UI
+  docs `docs/operations.md`. Full live E2E smoke through the running service
+  (loom untouched active all 4 ready): espeak WAV upload → quick Granite ASR +
+  quality Qwen3-ASR revision selected before commit → automatic Qwen4 turn
+  with automatic thinking cue spoken via TTS, `turn.finish` tool,
+  `response.final` "Got it — green tea is your favorite drink!" voice `ryan`,
+  context commit 7 ms after final, response TTS playback overlap, clean
+  extension ack/checkpoint pin, corrected quality transcript in history;
+  pre-commit barge-in rev2 recorded; fork/switch + memory turn "Your favorite
+  drink is green tea."; admin forced compaction rev4 (post 1230 tokens,
+  summary 169 bytes, archive `history-archive/3.jsonl`, cache ok) + follow-up
+  correct answer; `systemctl --user restart gabbyd.service` rehydrated session
+  history/checkpoint and answered "Ok!"; CLI read-only show/watch/compaction;
+  service RSS ~20.9 MB / 65 threads; `./scripts/ci.sh` 16/16 tests + version
+  smoke. Live evidence recorded in `docs/operations.md` and bead `sw-ec0.8`.
+  **Gabby epics M0–M7 complete in `sources/gabby@a151115`; user service
+  active/enabled on `127.0.0.1:8090`; persistent Loom stack untouched active
+  all 4 ready; root docs/beads updated.**
 
 - Starter media-hub agent-integration beads remain closed as superseded by
   Gabby: `sw-fr2.6`, `sw-3g9.8`, `sw-gra.13`. Existing media-hub epics/tasks

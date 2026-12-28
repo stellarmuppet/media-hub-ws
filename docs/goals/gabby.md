@@ -229,3 +229,26 @@ human to confirm the base dependency list before adding crates, then implement
 M0 to its acceptance criteria and proceed in order. Keep the persistent
 `loom-serve-live.service` untouched and healthy, and report evidence/commits
 in each bead.
+
+---
+
+## Implementation status (2026-12-28) — COMPLETE (M0–M7, `sw-ec0.1`–`sw-ec0.8`)
+
+All eight Gabby milestones are implemented, verified, and pushed in
+`sources/gabby` `main` (final commit `a151115`); all child beads are closed.
+Repo docs: `sources/gabby/docs/{operations,schema-upgrade,turn-loop,barge-in-switching,compaction-budgeting,protocol-gateway,store,loom,control-channel,build,state-machines}.md`.
+CI: `./scripts/ci.sh` passes 16/16 Bazel test targets + version smoke.
+Installed/enabled/active user service: `~/.config/systemd/user/gabbyd.service`
+on `127.0.0.1:8090` (`GABBY_HOME=~/.gabby`, config seeded from
+`config.example.toml`, `gabbyd --check` pre-start schema guard); persistent
+`loom-serve-live.service` untouched active on `127.0.0.1:8080` with all four
+deployments `ready`. Full live E2E utturn smoke through the running service
+verified capture WAV → quick Granite ASR → quality Qwen3-ASR revision
+selection → Qwen4 256K turn with tools/control/feedback + TTS playback overlap
+→ extension/checkpoint pin → barge-in → fork/switch → forced compaction blob
+→ restart rehydration and post-restart turn; evidence in
+`docs/operations.md` and bead `sw-ec0.8`. Live-found fixes included
+persona-scoped Loom session/checkpoint keys (`gabby-<persona>--<session>`),
+Loom user-query validation handling for blob-only extension requests, and
+line-discipline + reworded extension prompt for reliable Qwen4
+`<context-ack/>` acknowledgements.
