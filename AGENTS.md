@@ -17,6 +17,9 @@ Keep build outputs in `build/`, caches in `cache/`, local programs in
 `programs/NAME/` (or `programs/bin`), temporary files in `.tmp/`, and throwaway
 experiments/downloads in `scratch/`. These directories are untracked.
 
+For content search, always use ripgrep (`rg`). Never invoke `grep` (or
+`grep`-aliased tools/scripts) in this workspace.
+
 GitHub access through the sandbox proxy is read-only. GitHub writes and attempts
 to bypass the proxy are off-limits. A denied action must be left to the human.
 The proxy guards accidental writes; do not treat it as adversarial isolation.
@@ -87,9 +90,9 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   - Numbering trap: the amdgpu/Loom index and the Linux DRM card index are
     reversed here (`amdgpu://1` = DRM `card0`; `amdgpu://0` = DRM `card1`).
     Verify with `tools/gpu-lock status` and `~/workspace/gpus.md`.
-  - **2026-12-27 user override:** the user systemd `loom-serve-live.service`
-    in `~/workspace` is now **enabled and active** on `127.0.0.1:8080` for the
-    duration, serving the Gabby stack persistently: Qwen4
+  - **2026-12-27 user override (superseded 2026-12-28):** the user systemd
+    `loom-serve-live.service` in `~/workspace` was enabled and active on
+    `127.0.0.1:8080` serving the Gabby stack persistently: Qwen4
     (`Qwen/Qwen4-35B-A3B`, preset `fp8-paged-dflash2`) on GPU 1/pool `qwen4`,
     plus Granite Speech 470M (`default`), Qwen3-ASR-1.7B (`cold`), and
     Qwen3-TTS-12Hz-1.7B (`custom`) on GPU 0/pool `media` (configs
@@ -139,6 +142,20 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   /home/stella/media-hub-ws/programs/hrx-system-tools bazel <cmd>`. Codex CLI
   is not installed here, so `sw-agent start` named sessions are unavailable
   until it is; beads and `sw-*` tooling work.
+- **NemoChonk-Nano-95B-A7B port (2026-12-28, active lane, epic `sw-zpf`):**
+  goal prompt `docs/goals/nemochonk-port.md`; new owned repo
+  `sources/nemochonk-loom` (`stellarmuppet/nemochonk-loom`; GitHub remote
+  creation/push is pending human/lead). Direct C++/loomcxx **GPU-only** port
+  (CPU target/serving descoped; keep model math GPU-agnostic with gfx11
+  specializations isolated) of `mistralai/NemoChonk-Nano-95B-A7B-Preview` @
+  `001e8a39c5a0559a4da5683056bcc5547f0a2a18` with native MXFP4 routed-expert
+  host-RAM offload (44.625 GiB bank) + per-layer GPU expert cache on GPU 1 /
+  "Card1" (`amdgpu://1`, single card, `gpu-lock`, 204 W). **`loom-serve-live.service`
+  was stopped and disabled by the lead for the duration** (port 8080 down;
+  GPU 1 idle; `gabbyd.service` remains active idle) — do not re-enable/start it;
+  restore only by lead/human after the lane. Optional scope `.8` vision /
+  `.9` MTP **may use card0/GPU0 (`amdgpu://0`, display/media, no `gpu-lock`) if
+  feasible — especially the vision tower** — core text port stays GPU 1 only.
 - **Streaming audio is now first-class (2026-12-27, ADR-0008, epic `sw-aw7`):**
   prior guidance avoiding streaming audio / independent streaming wire work is
   obsolete. Build/align the `loom-serve-voice` reference server (candidate

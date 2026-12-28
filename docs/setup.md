@@ -262,6 +262,39 @@ modes (`sw-aw7.5`/`.6`). Media/streaming models use GPU 0 (`amdgpu://0`, no
   `fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05`).
   Verification helper: `sources/qwen3-tts-loom/tools/verify_checkpoint.py`.
 
+## Archived NemoChonk checkpoint (new port, 2026-12-28)
+
+- Archived read-only 2026-12-28 under
+  `/archive/checkpoints/huggingface/mistralai/NemoChonk-Nano-95B-A7B-Preview/001e8a39c5a0559a4da5683056bcc5547f0a2a18/`
+  (10 files, 63,329,304,222 bytes, `other` — Mistral 5 Ecosystem Open-Weight
+  License, see `LICENSE.md`); manifest record
+  `huggingface/mistralai/NemoChonk-Nano-95B-A7B-Preview@001e8a39c5a0559a4da5683056bcc5547f0a2a18`,
+  checksums `mistralai__NemoChonk-Nano-95B-A7B-Preview__001e8a39.sha256`.
+  Verified with `hf cache verify --fail-on-missing-files --fail-on-extra-files`
+  (10 checked), staged SHA-256/git-blob comparison against publisher metadata,
+  and `sha256sum -c`; zero write bits after promotion. HF cache snapshot
+  `models--mistralai--NemoChonk-Nano-95B-A7B-Preview/snapshots/001e8a39c5a0559a4da5683056bcc5547f0a2a18`
+  (with `refs/main` pinned). Publisher-original native MXFP4 Mistral 5 Nano
+  (NemoChonk) 95B-A7B Preview checkpoint: 4 consolidated safetensors shards
+  (U8 packed weights + F32 qscales; 95.2B total / 6.7B active, 1M context,
+  text+image), `params.json`, `consolidated.safetensors.index.json`,
+  `tekken.json`, README/LICENSE. This session's port targets the native
+  checkpoint as published.
+- Port lane (2026-12-28): epic **`sw-zpf`**, goal prompt
+  `docs/goals/nemochonk-port.md`, new owned repo `sources/nemochonk-loom`
+  (`stellarmuppet/nemochonk-loom`; GitHub remote creation/push pending
+  human/lead). GPU-only scope (CPU descoped; GPU-agnostic code with gfx11
+  specializations isolated); core port targets GPU 1 / "Card1"
+  (`amdgpu://1`, single card, `gpu-lock`, 204 W) with native MXFP4 routed
+  expert host offload (44.625 GiB bank). Optional tasks `.8` vision / `.9`
+  MTP may use card0/GPU0 (`amdgpu://0`, display/media, no `gpu-lock`) if
+  feasible, especially the vision tower.
+- **`loom-serve-live.service` was stopped and disabled by the lead on
+  2026-12-28 for the NemoChonk port lane** (GPU 1 VRAM ~0.04 GiB, port 8080
+  down; `gabbyd.service` remains active idle). Do not re-enable/start it
+  during the lane; restore after by lead/human:
+  `ln -sfn /home/stella/workspace/systemd/loom-serve-live.service ~/.config/systemd/user/loom-serve-live.service && systemctl --user daemon-reload && systemctl --user enable --now loom-serve-live.service`.
+
 ## Gabby harness (2026-12-28, M7 packaging/CLI/schema runbook/full live smoke landed — all M0–M7 complete)
 
 - Media-hub proper work (including streaming/voice/surface follow-ups) is
