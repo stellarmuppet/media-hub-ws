@@ -50,6 +50,12 @@ remote = "https://github.com/stellarmuppet/qwen4-loom.git"
 branch = "main"
 
 [[repositories]]
+name = "nemochonk-loom"
+path = "sources/nemochonk-loom"
+remote = "https://github.com/stellarmuppet/nemochonk-loom.git"
+branch = "main"
+
+[[repositories]]
 name = "loom-serve-voice"
 path = "sources/loom-serve-voice"
 remote = "https://github.com/stellarmuppet/loom-serve-voice.git"

@@ -202,13 +202,12 @@ Use these as starting facts; `.1` must re-verify and pin exact semantics in
 
 ## Repo/bootstrap note
 
-`sources/nemochonk-loom` / `stellarmuppet/nemochonk-loom` does not exist yet
-(the sandbox GitHub proxy is read-only; creating a GitHub repo is a human
-action). In `.1`, initialize a local git repo/checkout in `sources/nemochonk-loom`,
-add the workspace catalog entry via the add-repository workflow, build the
-package skeleton, and make local commits. Ask the lead/human to create
-`stellarmuppet/nemochonk-loom` (or provide remote) so you can push each bead;
-record commits locally until then. Mirror `qwen4-loom` conventions: direct
+Repository **`stellarmuppet/nemochonk-loom`** (public) was created 2026-12-28
+via `gh` with initial commit `f21d649`; checkout is at
+`sources/nemochonk-loom` and cataloged in `workspace.toml` (`origin` =
+`https://github.com/stellarmuppet/nemochonk-loom.git`, branch `main`). Work in
+that checkout; in `.1` build the package skeleton and push per bead; do not
+re-init/replace the checkout. Mirror `qwen4-loom` conventions: direct
 C++/loomcxx programs under `program/model`, `program/service`, `motif`, tests
 under `test`, docs/README/porting-notes/roofline, `model.json` card, no weights
 or tokenizers in git, no Cargo/Bazel crate farm if a separate package uses the

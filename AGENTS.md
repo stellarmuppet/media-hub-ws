@@ -143,9 +143,10 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   is not installed here, so `sw-agent start` named sessions are unavailable
   until it is; beads and `sw-*` tooling work.
 - **NemoChonk-Nano-95B-A7B port (2026-12-28, active lane, epic `sw-zpf`):**
-  goal prompt `docs/goals/nemochonk-port.md`; new owned repo
-  `sources/nemochonk-loom` (`stellarmuppet/nemochonk-loom`; GitHub remote
-  creation/push is pending human/lead). Direct C++/loomcxx **GPU-only** port
+  goal prompt `docs/goals/nemochonk-port.md`; owned repo
+  `sources/nemochonk-loom` (`stellarmuppet/nemochonk-loom`, public, created
+  2026-12-28, initial commit `f21d649`, cataloged in `workspace.toml`).
+  Direct C++/loomcxx **GPU-only** port
   (CPU target/serving descoped; keep model math GPU-agnostic with gfx11
   specializations isolated) of `mistralai/NemoChonk-Nano-95B-A7B-Preview` @
   `001e8a39c5a0559a4da5683056bcc5547f0a2a18` with native MXFP4 routed-expert
