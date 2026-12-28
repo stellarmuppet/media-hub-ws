@@ -98,12 +98,16 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
     active it owns GPU 1; coordinate/stop it before ad-hoc GPU 1 work under
     `gpu-lock`. Before GPU work read `sw-agent motd` (and ack its current
     hash) and check GPU processes/VRAM.
-  - **Gabby harness in design:** media-hub proper work is paused; dedicated
-    real-time agent harness design is `docs/design/gabby.md` (workspace root
-    repo, Draft 0.1). Starter agent-integration beads `sw-fr2.6`,
-    `sw-3g9.8`, `sw-gra.13` are closed as superseded; no Gabby implementation
-    beads yet (tasking after design review). Planned fresh repo
-    `stellarmuppet/gabby` at `sources/gabby` when work begins.
+  - **Gabby harness (active design/build ramp):** media-hub proper work is
+    paused; dedicated real-time agent harness design is `docs/design/gabby.md`
+    (Draft 0.2), goal prompt `docs/goals/gabby.md`, fresh owned repo
+    `sources/gabby` (`stellarmuppet/gabby`, skeleton `741edc4`, Bazel
+    `rules_rust`). Epic **`sw-ec0`**, tasks `sw-ec0.1`–`.8` (M0–M7);
+    starter agent-integration beads `sw-fr2.6`, `sw-3g9.8`, `sw-gra.13` are
+    closed as superseded. Persistent `loom-serve-live.service` on
+    `:8080` serves the Gabby backend stack (Qwen4 256K on GPU 1; Granite/
+    Qwen3-ASR/Qwen3-TTS on GPU 0). Base crate additions require human
+    confirmation (design §8/§12).
 - **GPU 1 exclusive lock (`tools/gpu-lock`)**: multiple agents share GPU 1, so
   every **primary-LLM (GPU 1)** functional or performance activity MUST be
   wrapped in

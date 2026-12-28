@@ -55,6 +55,12 @@ path = "sources/loom-serve-voice"
 remote = "https://github.com/stellarmuppet/loom-serve-voice.git"
 branch = "main"
 
+[[repositories]]
+name = "gabby"
+path = "sources/gabby"
+remote = "https://github.com/stellarmuppet/gabby.git"
+branch = "main"
+
 [sandbox]
 network = true
 gpu = true
