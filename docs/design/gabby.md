@@ -1,6 +1,6 @@
 # Gabby — dedicated real-time agent harness (design draft)
 
-Status: **Draft 0.1 (2026-12-27) — for review and iteration. Not tasked yet.**
+Status: **Draft 0.2 (2026-12-27) — updated with review clarifications; not tasked yet.**
 
 Gabby (provisional name; short for Gabrielle) is a dedicated, event-driven
 agent harness for real-time assistant/companion interaction with a local LLM
@@ -19,8 +19,16 @@ stream, and model/cache discipline.
 ### In scope (first working vertical slice)
 
 - One Gabby daemon (`gabbyd`) with supervised, event-driven sub-daemons.
-- One or more **personas** and long-running **sessions** backed by durable
-  files plus a persona SQLite database.
+- Multiple **personas** supported from early integration (one default persona
+  suffices for bring-up, but multi-persona setup/selection is day-0.5 work) and
+  long-running **sessions** backed by durable files plus a persona SQLite
+  database. Sessions have fork/bootstrap plumbing for summaries and parallel
+  sessions (see §4.1); full memory/vector retrieval is not designed yet.
+- A **debug-quality local web UI** from the initial spike: functional, exposes
+  all knobs/features (personas/sessions/switch/fork, capture/upload, transcript
+  revisions, model/turn/tool/feedback/cache/compaction inspection and control),
+  and talks **only through the public user-agent protocol** — no privileged
+  backend endpoints. It may evolve into a real user agent later or be replaced.
 - The `utturn` modality: user-agent capture affordance ("listen"/stop or
   simple endpointing) produces a complete utterance; Gabby stores the raw
   audio, runs **Granite fast ASR** immediately, records a quick transcript,
@@ -50,15 +58,18 @@ stream, and model/cache discipline.
   utterance-level ASR and TTS only. The utterance data model is designed to
   accept hotter-mic/streaming recognizers later as producers of higher-level
   recognition evidence, not as a replacement model.
-- No WebRTC/Tailscale/phone UI work in the backend; user agents are clients of
-  Gabby's local protocol. A minimal CLI or test agent is enough for bring-up.
+- No WebRTC/Tailscale/phone production UI work in the backend; user agents
+  (including the initial local debug web UI and a CLI/test agent) are clients
+  of Gabby's public protocol. The debug web UI is a first-class user agent,
+  not a hidden admin backdoor.
 - No vision/multimodal input by default; no search/computer-use tools; no
   external coding-agent delegation; no heartbeat scheduler. Extension seams
   are defined in §11.
 - No log rotation or archival policy for Gabby logs in v0 (keep canonical logs
   simple first; rotation can be added later).
 - No generalization to multiple LLM providers; Qwen4 via local Loom is assumed
-  tightly coupled for now.
+  tightly coupled for now. (Logical model aliases in Gabby config/code keep
+  model names out of the application; see §5.5.)
 
 ## 2. Provisioned backend and environment (2026-12-27)
 
@@ -79,22 +90,38 @@ available without ad-hoc POC servers.
 - **Deployments** (`/home/stella/workspace/systemd/loom-serve-gabby-*.json`):
   | Deployment id | Card/pool | Card preset | Role |
   |---|---|---|---|
-  | `Qwen/Qwen4-35B-A3B` | `gpu1`/`qwen4` | `fp8-paged-dflash2` | primary LLM; DFlash2 speculative decoding, 8 rows, 8192 context, prefill 384 |
+  | `Qwen/Qwen4-35B-A3B` | `gpu1`/`qwen4` | `fp8-paged-dflash2` | primary LLM; DFlash2 speculative decoding, 8 rows, **262144 context (256K)**, prefill 384, default `max_tokens=32768` |
   | `ibm-granite/granite-speech-5.0-470m-turboctc` | `gpu0`/`media` | `default` | fast English/7-language utterance ASR |
   | `Qwen/Qwen3-ASR-1.7B` | `gpu0`/`media` | `cold` | quality/multilingual utterance ASR (full-context finite) |
   | `Qwen/Qwen3-TTS-12Hz-1.7B` | `gpu0`/`media` | `custom` | utterance-level TTS with stock Qwen voices/instructions |
+- **Qwen4 model ownership update (`qwen4-loom@bf96191`, 2026-12-27):** the
+  preview-card 8K context and small output defaults were bring-up artifacts.
+  As model owner we corrected the card to production **256K context
+  (`context_capacity=262144`)** on all presets (`paged-chat`,
+  `paged-chat-longctx`, `fp8-paged-dflash2`) and raised default output limits
+  to `max_tokens=32768` (`262144` on longctx); `/v1/models` now reports
+  `context_length=262144`, `limits.max_output_tokens=262144`,
+  `default_output_tokens=32768`. The persistent service was restarted and
+  Qwen4 `smoke_chat.py` passed; further production tuning (prefill capacity,
+  cache budgets) belongs to implementation/tuning.
 - **Qwen4 cache overrides:** explicit deployment execution fields enable
   `checkpoint_capacity=16` (to be sized for live sessions; see §5.4),
   `session_cache_capacity=8`, `prefix_cache_capacity=4`,
   `cache_target_bytes=1 GiB`, `max_sessions=8`. Bindings and capacities are
   deployment facts and may be tuned before implementation lands.
+- **Model aliases:** the Loom deployment ids in the table are backend routing
+  details. Gabby config/code refer to logical aliases (`chat`, `quick-asr`,
+  `quality-asr`, `tts`, etc.) mapped to deployment id/preset/endpoint in
+  config; model names are never embedded in application code or session data
+  schemas (see §5.5).
 - **Verified 2026-12-27:** all four deployments reach `registration=ready`
   with correct device/pool placement; Qwen4 `test/smoke_chat.py` passes on
-  `:8080`; Granite and Qwen3-ASR return expected transcripts via
-  `/v1/audio/transcriptions`; Qwen3-TTS `--quick` smoke passes. (The model
-  packages' own multi-check smoke scripts assume a single deployment and
-  fail at unscoped `/detokenize`; Gabby always addresses models by id and must
-  not rely on single-deployment defaults.)
+  `:8080` with the 256K context card; Granite and Qwen3-ASR return expected
+  transcripts via `/v1/audio/transcriptions`; Qwen3-TTS `--quick` smoke
+  passes. (The model packages' own multi-check smoke scripts assume a single
+  deployment and fail at unscoped `/detokenize`; Gabby always addresses models
+  by configured deployment alias/id and must not rely on single-deployment
+  defaults.)
 - **Retired:** the earlier manually started POC `media-hub` (port 8787) and
   POC `loom-serve` (port 18084) were stopped. The old `loom-serve-live`
   Qwen3-Coder-Next deployment is not active; the unit now serves the Gabby
@@ -115,14 +142,24 @@ available without ad-hoc POC servers.
    and a pure transition function. A transition always names a next state
    (including explicit failure/recovery states); there are no half-open,
    callback-soup, or "maybe active" states.
-2. **Control is typed data; free text is opaque data.** Transcripts,
-   instructions from files, model content, tool text arguments, and summaries
-   are typed text fields. Control is represented by typed events, enums,
-   structured tool calls, and message roles/segments. No transcript-level
-   regex ever spans free text and control signals; no sentinel strings or
-   inline control tags are parsed out of free text. Loom's segment-aware chat
-   template/tokenizer and structured `tool_calls` are the only text-boundary
-   machinery.
+2. **Control is typed data decoded at the innermost boundary; free text is
+   opaque data.** Transcripts, instructions from files, model content, tool
+   text arguments, and summaries are typed text fields. Control is represented
+   by typed events, enums, structured tool calls, message roles/segments, and
+   optionally **XML-like control sequences written by the model in its
+   response text** as instructed by line discipline (e.g.
+   `<silent-response/>`). That is allowed, but `gabbyd` must separate the
+   control channel **early and in a principled way at the inner-most boundary**
+   — a schema-driven streaming control-channel decoder in the model adapter
+   immediately after Loom's decoded content stream splits assistant content
+   into typed `FreeText` and typed `ControlSignal` values. Control data is
+   serialized/extracted together with free-text segments at that boundary and
+   never leaks to higher layers as raw tagged text blobs; no later layer does
+   regex/string extraction over mixed text. Transcripts (ASR/user text)
+   never pass through the control parser. Loom's segment-aware chat
+   template/tokenizer and structured `tool_calls` remain the underlying
+   text-boundary machinery; the control codec is strict, fail-closed, and
+   versioned (see §5.2–§5.3).
 3. **Canonical state is durable and inspectable.** Files and SQLite in the
    Gabby home are the source of truth; in-memory actors and Loom caches are
    reconstructible derivatives. Every externally visible change is an event
@@ -160,7 +197,17 @@ available without ad-hoc POC servers.
 - **Utterance**: one captured audio clip in a persona, with a stable
   `utterance_id`. Raw audio is stored as a file in the persona; the SQLite
   record links the file, geometry, timing, quick ASR result, selected
-  transcript revision, and producing surface/session.
+  transcript revision, and producing surface/session. An utterance can be
+  **queued** as a session-owned pending item (see Session queue below); queue
+  membership/order/coalesce/cancel groups are part of the data model and live
+  session view.
+- **Session queue / queued utterances**: pending utterance requests belong to
+  the session and are durable records (`session_queue`), not just in-memory
+  callbacks. A session processes its queue cooperatively; it may coalesce
+  queued entries or cancel a queued group as a unit. Cancelling an active
+  utterance can cancel that utterance and its queued group only when the
+  active operation supports cancellation; non-cancellable operations such as
+  compaction finish first and queued utterances wait (`§6.4–§6.5`).
 - **TranscriptRevision**: immutable record linked to an utterance. Kinds:
   `quick_asr` (Granite), `quality_asr` (Qwen3-ASR, automatic or agent
   requested), `agent_correction` (LLM contextual reinterpretation, either
@@ -175,6 +222,17 @@ available without ad-hoc POC servers.
 - **HistoryRecord**: a line in canonical `history.jsonl`: a committed turn,
   a barge-in half-turn, or a single compaction context blob. Never contains
   ephemeral turn instructions, reasoning, or tool scratch.
+- **Session fork/bootstrap plumbing**: every committed `context_rev` has an
+  immutable history snapshot and metadata (archive/snapshot file + SQLite
+  row), so any session can be forked from any context revision or seeded from
+  a summary/context blob. `sessions` records `kind` (`chat` now; future
+  `controller`), `seed_kind` (`empty`, `fork`, `context_blob`, future
+  `summary`), `parent_session_id`, `fork_context_rev`, and (for a future
+  controller) an owned/delegated chat `session_id`. Session creation has an
+  explicit bootstrap procedure; switching binds surfaces to the new session
+  (§6.2). Full memory/vector retrieval is out of scope now, but this plumbing
+  makes parallel sessions and summary bootstraps possible without a schema
+  rewrite later.
 - **Artifact**: a persona-scoped immutable (or content-addressed) file
   referenced by id/path from utterances, turns, history records, or tools.
   Utterance audio is the first artifact kind.
@@ -185,8 +243,8 @@ available without ad-hoc POC servers.
 
 ### 4.2 Home directory layout
 
-`GABBY_HOME` is the single canonical home (default `~/.gabby`, configurable;
-final default is an open question). Proposed layout:
+`GABBY_HOME` is the single canonical home (default `~/.gabby`, configurable
+via config/env). Proposed layout:
 
 ```
 $GABBY_HOME/
@@ -209,7 +267,9 @@ $GABBY_HOME/
           turn_suffix.txt        # session-level line discipline/turn suffix template
           history.jsonl          # canonical current context records
           log.jsonl              # append-only session event ledger
-          history-archive/       # pre-compaction / rewritten history snapshots
+          history-snapshots/
+            <context_rev>.jsonl  # immutable snapshot per committed context rev
+          history-archive/       # pre-compaction / rewritten history audits
             <context_rev>.jsonl
 ```
 
@@ -217,17 +277,35 @@ Session metadata/dictionary is in `persona.db`; `system.txt` and
 `turn_suffix.txt` are the authoritative editable text files for a session
 (DB stores paths/hashes/updated times). History/log are JSONL with a
 `"v":1` schema version on each record so schema evolution is explicit.
+Every committed `context_rev` also writes its immutable snapshot under
+`history-snapshots/<context_rev>.jsonl` for fork/audit; `history.jsonl` is the
+current canonical context. The local debug web UI static assets are bundled in
+the Gabby repo/installation (not user data); runtime logs/config stay under
+`$GABBY_HOME`.
 
 ### 4.3 Persona SQLite schema (minimum)
 
-WAL mode, foreign keys on, 0700 directory permissions. Draft tables:
+WAL mode, foreign keys on, 0700 directory permissions. **Schema version and
+upgrades are explicit in-database state:** a `schema_meta`/`schema_migrations`
+record stores the datastore schema version (identity in the DB, tied to the
+persona database). Gabby ships an ordered migration set and a built-in
+`gabby db upgrade` command (backup + transactional apply + version record).
+At startup `gabbyd` reads the in-database version and **hard-fails with a
+clear error if the datastore is older than the schema version the daemon
+requires** (no silent best-effort or auto-upgrade); an unknown/newer version
+also fails explicitly and asks for a matching daemon/upgrade path. Migrations
+and pre/post-version refusal are tested on fixtures. Draft tables:
 
-- `personas` (or metadata table): persona id, created/updated, schema version,
-  defaults JSON.
+- `schema_meta` / `schema_migrations`: in-database schema version identity,
+  applied migration ids/timestamps/checksums.
+- `personas` (or metadata table): persona id, created/updated, defaults JSON.
 - `sessions(session_id PK, display_name, created_at, updated_at,
-  status, context_rev, system_path, turn_suffix_path, history_path,
-  log_path, last_context_tokens, loom_checkpoint, metadata_json)` — session
-  dictionary. `display_name` need not be unique.
+  status, kind CHECK(kind IN ('chat','controller')) DEFAULT 'chat',
+  seed_kind, parent_session_id REFERENCES sessions, fork_context_rev,
+  owned_chat_session_id REFERENCES sessions, context_rev, system_path,
+  turn_suffix_path, history_path, log_path, last_context_tokens,
+  loom_checkpoint, metadata_json)` — session dictionary. `display_name` need
+  not be unique; multiple personas live in separate persona DBs/roots.
 - `surfaces(surface_id PK, kind/modality, owner_agent TEXT, bound_session_id
   REFERENCES sessions(session_id), bound_at, metadata_json)` — persistent
   session binding per input surface.
@@ -236,14 +314,22 @@ WAL mode, foreign keys on, 0700 directory permissions. Draft tables:
   audio_path, audio_sha256, audio_bytes, quick_asr_revision_id,
   selected_revision_id, status, metadata_json)` — global utterance database
   within the persona.
+- `session_queue(entry_id PK, session_id REFERENCES sessions,
+  utterance_id REFERENCES utterances, kind, state
+  CHECK(state IN ('queued','active','done','cancelled','coalesced')),
+  position, coalesce_group, cancel_group, created_at, updated_at,
+  metadata_json)` — durable queued-utterance model; the session view exposes
+  queue/order/groups and events for enqueue/dequeue/coalesce/cancel.
 - `transcript_revisions(revision_id PK, utterance_id REFERENCES utterances,
   kind CHECK(kind IN ('quick_asr','quality_asr','agent_correction')),
   text NOT NULL, source_model, source_ref, created_at, metadata_json)` —
   multiple revisions per utterance; immutable.
 - `context_revisions(context_rev PK per session, session_id, kind
-  ('turn','barge_in','compaction'), history_sha256, loom_checkpoint,
-  token_count, created_at, metadata_json)` — index of history snapshots for
-  live data model / recovery.
+  ('turn','barge_in','compaction'), history_sha256, snapshot_path,
+  loom_checkpoint, token_count, created_at, parent_context_rev,
+  metadata_json)` — index of immutable history snapshots for live data model,
+  recovery, and fork-at-any-rev bootstrap. `context_blobs` or snapshot rows
+  can also seed a new session from a summary/context blob.
 - `turn_records(turn_id PK, session_id, origin, status, started_at,
   ended_at, utterance_id, final_response_rev?, metadata_json)` — queryable
   projection; detailed ephemeral trace goes to session log.
@@ -251,7 +337,8 @@ WAL mode, foreign keys on, 0700 directory permissions. Draft tables:
   created_at, metadata_json)`.
 - `tool_state(tool_name, key, value_json, updated_at, PRIMARY KEY(tool_name,
   key))` — extensible persona tooling state (future search/computer use/etc.).
-- `schema_migrations(version, applied_at)`.
+- `feedback_catalog`/config (persona-level defaults; may live in config or DB):
+  typed short spoken/displayed feedback cues (§5.3).
 
 All mutations that change session state are transactional in SQLite plus
 atomic file replacement (`write temp + fsync + rename`) and log append; the
@@ -282,11 +369,35 @@ fields. The `Qwen4` chat adapter passes `enable_thinking`, `reasoning_effort`,
 Qwen4 source policy; it records both `reasoning_content` and `content`
 separately (reasoning is never conflated with spoken/answer text).
 
-### 5.2 Structured message assembly (no free-text/control mixing)
+### 5.2 Structured message assembly and the innermost control boundary
 
 Every model request is assembled as structured chat message segments and a
 typed tool catalog; we never concatenate instructions and transcripts into
-one string.
+one string. Line discipline may instruct the model on how to express control
+signals in its assistant text response (XML-like control sequences such as
+`<silent-response/>`); the response path has a **single inner-most boundary
+decoder** before any higher layer sees model text:
+
+1. Loom HTTP/SSE adapter yields separated `reasoning_content`, content deltas,
+   and structured `tool_calls`.
+2. **ControlChannelDecoder** (schema-driven streaming state machine, not a
+   regex) consumes assistant content deltas and emits typed `BoundaryOutput`:
+   ordered `TextSegment`/`TextDelta` (opaque typed free text) and typed
+   `ControlSignal` values (strict control-element grammar/attributes/enums).
+   It holds partial tags across arbitrary stream chunk boundaries; it also
+   validates/escapes literal markup per line discipline (e.g. `&lt;`/`&gt;`
+   in free text). Unknown or malformed control syntax fails closed as a typed
+   boundary/protocol error; control bytes are never passed up as text.
+3. Tool calls are decoded/validated separately into typed tool invocations;
+   reasoning remains a separate typed channel and is never mixed with answer
+   text. Both control signals and tool invocations enter the session as typed
+   `ModelOutput` channels; no session/history/protocol layer ever receives raw
+   tagged model text or parses control structure out of free text.
+4. User/ASR transcripts are never fed to the control decoder; they are
+   opaque text stored in typed fields/messages and only rendered as separate
+   user/context message segments. Control vocabulary/line discipline text is
+   authored in session/turn instruction segments and mapped to the same typed
+   schema.
 
 - `system` message: contents of session `system.txt` (stable persona/session
   context).
@@ -295,7 +406,7 @@ one string.
     attachment references as separate content parts/metadata in future) and
     `assistant` message (final response text if `speak`; for `silence`, the
     typed outcome is retained in history and rendered according to a
-    validated policy — open detail below).
+    validated policy (§6.4)).
   - `barge_in` -> a `user` half-turn message (with a separate developer/
     system context segment if an interruption marker is needed; marker text
     never shares the transcript string).
@@ -311,52 +422,73 @@ one string.
   response text only in its own `assistant`/tool argument field.
 - Current utterance: its selected transcript text as the last `user` message
   (raw audio/artifact references are structured metadata, not text tags).
-- Tools: JSON schema catalog in the `tools` field (`turn.finish`,
-  `utterance.quality_transcribe`, `utterance.revise_transcript`,
-  `session.switch`, `earcon.play`, future tools). Tool arguments are parsed
-  by the harness as typed JSON; no regex or control-tag parsing of model
-  content. Invalid arguments return a structured `role:"tool"` error result
-  so the model can correct itself.
+- Tools: JSON schema catalog in the `tools` field
+  (`utterance.quality_transcribe`, `utterance.revise_transcript`,
+  `session.switch`, `earcon.play`/`feedback.emit`, `turn.finish` or its
+  control-channel equivalent; future tools). Tool arguments are typed JSON
+  validated by the harness; invalid arguments return a structured
+  `role:"tool"` error result so the model can correct itself. Inline
+  control-channel elements map onto the same typed `ControlSignal` set as
+  relevant structured tools; the vocabulary is an open set (§5.3, §12).
 - Loom's Qwen4 template handles role segments, developer->system mapping,
   tool-call formatting/parsing, thinking controls, `preserve_thinking`, and
-  anti-injection segment tokenization. Gabby relies on that contract and
-  preserves message boundaries in storage and transport.
+  anti-injection segment tokenization. Gabby relies on that contract, keeps
+  message boundaries intact, and applies its own control-channel boundary
+  codec to model content only.
 
-### 5.3 Turn signalling and initial tool shapes
+### 5.3 Turn signalling, inline control elements, and initial tools
 
-Tool schemas are versioned; names below are a concrete starting point, not
-a frozen vocabulary.
+Control signalling has a versioned, open vocabulary (implementation agents may
+re-negotiate the initial set as the turn loop unfolds). Control may be carried
+inline in assistant text as XML-like elements decoded at the innermost
+boundary (§5.2), and/or via Loom structured `tool_calls` for tools needing
+structured JSON arguments. Both decode to typed `ControlSignal` values before
+reaching the session; history/logs/events store the types, never the raw tags.
+Initial inline control elements (illustrative, closed grammar per version):
 
-- `turn.finish` (final response/termination signal; required to end a turn):
-  ```
-  {
-    "outcome": "speak" | "silence",
-    "text": string|null,              // required for speak, absent/null for silence
-    "voice": VoiceDirective|null,     // utterance-level override; stacked over session/persona defaults
-    "earcons": [EarconId],            // optional typed ids, not arbitrary paths
-    "close_audio": boolean            // optional close audio channel / listening affordance
-  }
-  ```
-  `silence` is a first-class outcome from the start; it carries no spoken
-  text but is recorded as a completed turn. `close_audio` is a control flag,
+- `<silent-response/>` — final response outcome is **silence**; must be the
+  sole non-whitespace control (no spoken/display free text). Recorded as a
+  completed turn with no speech text.
+- `<close-audio/>` — optional flag to close the audio channel / listening
+  affordance; may accompany a response or silence. This is a control flag,
   not text.
-- `utterance.quality_transcribe(utterance_id?, language?)` -> runs
-  Qwen3-ASR on the stored raw clip, creates an immutable `quality_asr`
-  revision, returns revision id/text/timings. Defaults to the current
-  turn's utterance.
-- `utterance.revise_transcript(utterance_id?, text?, from_revision?)` ->
-  creates an `agent_correction` revision (inline local correction or by
-  reference to a prior/quality revision) with provenance; returns revision
-  id. Revisions never overwrite prior transcripts.
-- `earcon.play(earcon_id)` -> structured side effect to user agents (could
-  also be expressed in `turn.finish`; choose one canonical path).
-- `session.switch(session_id)` -> request input-surface switch (applied at
-  the defined boundary; see §6.4).
+- `<voice id="..." instructions="..." speed="..." seed="..."/>` —
+  utterance-level `VoiceDirective` override (typed attributes, XML-escaped
+  text fields validated by schema); stacked over session/persona defaults.
+- `<earcon id="..."/>` — typed earcon id (catalog lookup, never an arbitrary
+  path).
+- `<feedback id="thinking" channels="spoken|displayed|both"/>` — short
+  spoken and/or displayed feedback cue from the feedback catalog (§5.3).
+- `<context-ack/>` — internal acknowledgement for caller-side turn-free
+  context extension (§5.4); consumed at the boundary, never user-visible or
+  persisted.
+- Complex structured actions remain typed tools, e.g.
+  `utterance.quality_transcribe(utterance_id?, language?)` (runs Qwen3-ASR on
+  the stored clip, creates immutable `quality_asr` revision, returns
+  id/text/timings), `utterance.revise_transcript(utterance_id?, text?,
+  from_revision?)` (creates `agent_correction` revision; never overwrites
+  prior revisions), `session.switch(session_id)` (finish current turn then
+  switch; §6.4), `feedback.emit(...)` / `earcon.play(...)` /
+  `turn.finish(...)` as structured equivalents. `turn.finish` or the inline
+  final content path produces a final `ResponseOutcome {kind: speak|silence,
+  text?, voice?, earcons?, feedback?, close_audio}`; the implementation keeps
+  one canonical outcome model and may retire redundant spellings.
 
-Voice directive is a typed nested object (voice id/preset, optional
-instructions, speed, seed) resolved as **utterance override > session tweak >
-Gabby/persona default**. TTS metadata is emitted in the final response event;
-the actual synthesis/playback is off the model-turn critical path (see §6.4 and §7).
+**Short spoken/displayed feedbacks (beyond earcons):** a typed `FeedbackCue`
+catalog (persona defaults; e.g. `thinking` -> "Still thinking", `checking-heard`
+-> "Making sure I heard that right", `working`/`one-moment`) maps cue id to
+optional `spoken_text`, `display_text`, `channels` (`spoken`/`displayed`/`both`),
+optional voice directive, and optional earcon. Either the model asks for a cue
+via control/tool, or the session/interaction state machine emits automatic
+progress cues (e.g. during long tool/quality-ASR/model waits) with rate
+limiting. Cues are ephemeral live events (not in committed history), delivered
+to the user-agent interaction actor which may speak via TTS and/or display;
+they never use the transcript/control parser.
+
+Voice directive is a typed nested object resolved as **utterance override >
+session tweak > Gabby/persona default**. TTS metadata is emitted in the final
+response event; actual synthesis/playback is owned by the user-agent
+interaction actor, off the core session actor's critical path (§7).
 
 ### 5.4 Loom cache/session/checkpoint usage
 
@@ -381,81 +513,109 @@ the actual synthesis/playback is off the model-turn critical path (see §6.4 and
   candidate request shape (messages, tools, thinking options) to measure
   prompt size without activating weights or taking an execution row. This
   drives compaction thresholds and output-budget checks.
-- **Context extension after response (important Loom gap):** after the final
-  response is emitted to the user agent (and TTS/playback can begin), Gabby's
-  canonical context becomes `last-good + corrected user transcript + final
-  assistant response` (ephemeral instructions, thinking, tool traffic
-  removed). Ideally Gabby prefills/pins that canonical extension in Loom
-  during speech so the next turn starts warm. Current Loom HTTP has no
-  prefill-only chat control (chat requires ≥1 output token; input_tokens is
-  stateless; `/v1/sequences` is a separate token-level profile). Proposed
-  minimal Loom delta (pending approval): a chat prefill/advance control from
-  an existing checkpoint/session that applies the same template/tokenization
-  and canonical transcript rules without sampling, returning token/cache
-  stats and leaving the session ready to pin. Fallback if not added: perform
-  the small canonical delta prefill lazily at the next turn (prefix cache
-  still reuses the last-good prefix); Gabby's durable context commit still
-  happens during speech. This is an explicit design decision to make before
-  implementation.
+- **Turn-free context extension — caller-side hack for now (no Loom change):**
+  after the final response is emitted to the user agent (and TTS/playback can
+  begin), Gabby's canonical context becomes `last-good + corrected user
+  transcript + final assistant response` (ephemeral instructions, thinking,
+  tool traffic removed). For the initial implementation, extend the line
+  discipline to instruct the model that a context-extension turn should
+  respond with an `<context-ack/>`-style control signal (or equivalent "OK /
+  remembers final turn" acknowledgement) and nothing user-visible. Gabby
+  issues that extension request from the last-good checkpoint/canonical delta
+  during speech, decodes the ack at the innermost boundary as a control-only
+  signal (`ContextAck`), discards it from user-visible output/history, and
+  treats the ack as confirmation that the canonical turn is resident; it then
+  pins/advances the session checkpoint opportunistically. Canonical history
+  never contains the extension instruction or ack; if Loom's retained-state
+  token identity cannot be validated exactly (e.g. restart/cache miss), fall
+  back to `RebuildingContext` from the last-good checkpoint + canonical
+  history. A future `loom-serve` pure extension/prefill API can replace the
+  hack without changing Gabby's state/data model.
 - **Recovery:** Loom checkpoints/sessions are process-local. On any missing
   session/checkpoint (e.g. loom-serve restart), Gabby enters an explicit
   `RebuildingContext` state: rebuild from canonical `history.jsonl` with a
   full canonical request, pin a fresh checkpoint, emit an event; never
   silently continue from a mismatched cache.
 
-### 5.5 ASR and TTS profiles
+### 5.5 Model aliases, ASR, and TTS profiles
 
-- **Quick ASR:** Granite deployment `default` via
+**Logical aliases only:** Gabby config defines aliases such as `chat`,
+`quick-asr`, `quality-asr`, and `tts`, each mapped to a Loom backend
+deployment id/preset/endpoint/attributes (e.g. the current persistent stack
+maps `chat` -> Qwen4 `fp8-paged-dflash2`, `quick-asr` -> Granite `default`,
+`quality-asr` -> Qwen3-ASR `cold`, `tts` -> Qwen3-TTS `custom`). Application
+code, state machines, session/history schemas, and logs refer to aliases/roles
+and configured model metadata; precise model names live only in deployment
+configuration. Swapping models/presets is config/data, not code changes.
+
+- **Quick ASR (`quick-asr` alias):** Granite deployment via
   `POST /v1/audio/transcriptions` multipart with `model`, complete WAV/FLAC/MP3
   or raw PCM16 file and optional language hint. The raw clip is stored first
   in the persona artifact store; transcription consumes that stored file.
-- **Quality ASR:** Qwen3-ASR deployment `cold` via the same endpoint on
-  demand (model tool or explicit command). Full-context finite mode fits
-  utterance-level requests (16 kHz mono, input up to 30 s per package
-  constraint). All revisions record model/preset/timings.
-- **TTS:** Qwen3-TTS deployment `custom` via `POST /v1/audio/speech` with
+- **Quality ASR (`quality-asr` alias):** Qwen3-ASR deployment via the same
+  endpoint on demand (model control/tool or explicit command). Full-context
+  finite mode fits utterance-level requests (16 kHz mono, input up to 30 s per
+  package constraint). All revisions record resolved model/preset/timings.
+- **TTS (`tts` alias):** Qwen3-TTS deployment via `POST /v1/audio/speech` with
   `response_format:"pcm"` (24 kHz mono PCM16 chunks, `Loom-Request-Metrics`
   trailer) or SSE `stream_format:"sse"`; voice/instructions/speed/seed come
-  from the resolved `VoiceDirective`. Final response event carries the speech
-  plan; synthesis may be requested by the user agent through Gabby's speech
-  endpoint/adapter or direct local Loom URL with the metadata, and playback
-  is observed via `playback.started/finished/interrupted` events. Playback is
-  not a prerequisite for context commit.
+  from the resolved `VoiceDirective`/`FeedbackCue`. **Gabby does TTS
+  synthesis, not the core session actor:** the user-agent interaction/speech
+  actor owns TTS jobs and streams PCM/audio events to the user agent, running
+  concurrently with session context extension/compaction. The session actor
+  emits `response.final` with the structured speech plan and never blocks on
+  synthesis or playback; playback is observed via
+  `playback.started/finished/interrupted` events. Playback is not a
+  prerequisite for context commit.
 
 ## 6. State machines and daemon behavior
 
-### 6.1 Runtime and actor model (Erlang style in Rust)
+### 6.1 Runtime and concurrency model (tokio; event-driven where it matters)
 
-- A small supervised actor runtime inside `gabbyd`: each actor has a typed
-  mailbox, a current state, and a pure `step(state, event, env) ->
-  (next_state, actions)` function. Actions are typed effects (`Persist`,
-  `EmitEvent`, `CallLoom`, `StartTimer`, `Send`, `WriteFile`, `CancelJob`,
-  `Speak?/Playback` etc.) executed by the actor runner; completion produces
-  new events. Side effects are never hidden inside transition logic.
-- **Sub-daemons / actors:**
-  - `supervisor`: process lifecycle, config, child supervision, restart
-    policy, clean shutdown.
-  - `persona_store` / `store`: serialized SQLite writer, file transactions,
-    event/log append, recovery; maybe one per persona owner.
-  - `session` actor (one per active session, activated on demand from
-    registry): owns `SessionState` (idle/turn/compaction), canonical context
-    revision, checkpoint lease, turn/tool loop, live event publication;
-    persists through store.
-  - `surface`/`gateway` actors: one per user-agent connection and one per
-    persistent input surface; owns subscription cursor, session lock/binding,
-    capture upload, command dispatch; reconnect/replay.
-  - `utterance`/`media` worker actors (bounded pool): quick/quality ASR jobs,
-    TTS jobs, file finalize; explicit job state machines
+We are deliberately pragmatic, not "Erlang everywhere". Gabby is built on a
+tokio-based Rust runtime. **Truly event-driven state-machine components** are
+represented as tokio tasks/actors with typed channels/mailboxes and an
+explicit pure transition function `step(state, event, env) -> (next_state,
+actions)`. Common utilities and assumed-reliable short blocking activities —
+config, logging, SQLite/persona store access, file/artifact helpers,
+tokenization, config/cache lookups, short CPU or model-preparation helpers —
+are normal in-process APIs protected with appropriate serialization (e.g. a
+serialized store writer/mutex, blocking pool for SQLite/IO) rather than being
+wrapped in actors for their own sake. The delineation follows natural tokio
+structure: long-lived concurrent state machines are actors; shared services
+are APIs/ports.
+
+- **Event-driven tasks/actors:**
+  - `session` task (one per active session, activated on demand): owns
+    `SessionState` (idle/queued/turn/compacting/recovering), canonical context
+    revision, checkpoint lease, queue processing, turn/tool loop, live event
+    publication; persists via the store API. Domain transitions are pure and
+    exhaustively unit-tested.
+  - `user-agent gateway` / connection + `input surface` tasks: connection
+    read/write, subscription cursor/replay, persistent session lock/binding,
+    capture upload, command dispatch, TTS/playback interaction (TTS synthesis
+    runs here/owned speech worker, overlapping session maintenance).
+  - `media` job tasks (bounded workers): quick/quality ASR jobs, file finalize,
+    TTS jobs; explicit job state machines
     (`Queued -> Running -> Succeeded|Failed|Cancelled`).
-  - `loom_io` adapter actor(s): outbound HTTP/SSE streams, cancellation
-    tokens, health; converts transport errors into typed events.
-  - `scheduler`/timer service: timeouts, compaction scheduling, future
-    heartbeat turns; no business logic beyond timer events.
-- Supervision/restart rules: actors can crash without corrupting durable
-  state; on restart the actor rebuilds from SQLite/files/event log; pending
-  ephemeral jobs are marked interrupted explicitly (never left half-open).
-  Every daemon has exhaustive transition tests; invalid event/state pairs are
-  explicit rejects, logged, not panics.
+  - `scheduler`/timer task: timeouts, compaction/feedback scheduling, future
+    heartbeat turns; emits timer events only.
+  - `supervisor` (minimal): startup/shutdown, child lifetime/restart policy,
+    config; not a business-logic actor.
+- Shared APIs/ports (not actors): persona store (serialized SQLite writer +
+  file transactions/log append/recovery), `LoomBackend` adapter (HTTP/SSE
+  streams with cancellation tokens; errors converted to typed events),
+  config, logging/observability, control-channel decoder library, artifact
+  helpers. The control-channel decoder/ports are pure synchronous utilities at
+  the boundary and are tested directly.
+- Side effects in actor transitions are explicit typed actions/effects
+  (`Persist`, `EmitEvent`, `CallLoom`, `StartTimer`, `Send`, `WriteFile`,
+  `CancelJob`, `TtsRequest`, ...) executed by the task; transition logic does
+  not hide IO/callbacks. Supervision/restart rules: tasks can crash without
+  corrupting durable state; on restart state is rebuilt from SQLite/files/event
+  log; pending ephemeral jobs become explicit `interrupted`/`failed` states.
+  Every state machine has exhaustive transition-edge tests; invalid
+  event/state pairs are explicit typed rejects/logged errors, not panics.
 
 ### 6.2 Surface / session binding state machine
 
@@ -467,13 +627,20 @@ States: `Unbound`, `Bound{session_id}`, `Switching{from,to,command_id}`.
 - `SwitchSession(to)` from `Bound`:
   - If an audio capture is open on this surface, transition through explicit
     capture cancel/finalize policy first (see §6.3); no silent drop.
-  - `Switching` persists intent/log, asks old session to quiesce according to
-    policy (explicit UI switch cancels active turn/generation; model-requested
-    switch is applied at turn boundary — see §6.4), then atomically updates
-    `surfaces.bound_session_id` and emits `surface.switched`; old session
-    remains alive but unbound; -> `Bound{to}`. Failure transitions explicitly
-    back to `Bound{from}` (or `Unbound` if session disappeared) with
-    `switch_failed`; no half-bound state.
+  - `Switching` persists intent/log, asks old session to quiesce cooperatively
+    (finish the current turn cleanly, then signal switch — see §6.4; explicit
+    cancel of the turn may precede switching if the user asks), then
+    atomically updates `surfaces.bound_session_id` and emits
+    `surface.switched`; old session remains alive but unbound; -> `Bound{to}`.
+    Failure transitions explicitly back to `Bound{from}` (or `Unbound` if
+    session disappeared) with `switch_failed`; no half-bound state.
+- **Multiple personas / admin:** persona creation/list/inspection is an
+  administrative console/CLI action (can start simple: `gabby persona ...`);
+  the debug web UI presents persona/session selection (dropdown or equivalent)
+  and uses only public protocol commands. Multiple personas are supported from
+  early integration (day 0.5); one default persona suffices for initial
+  bring-up. A future built-in operator persona for voice administration is an
+  extension seam, not initial scope.
 - Input capture events only accepted from the surface bound to that session;
   output/live events are available to agents subscribed to their locked
   session.
@@ -492,10 +659,13 @@ States: `Unbound`, `Bound{session_id}`, `Switching{from,to,command_id}`.
 - ASR job states: `Queued` -> `Running{model, request_id}` -> `Succeeded`
   (revision inserted, utterance updated, event emitted) | `Failed` (explicit
   error event/revision state; utterance remains usable) | `Cancelled`
-  (barge-in/session switch/daemon shutdown). Quick Granite job auto-starts on
+  (barge-in/session switch/daemon shutdown). Quick ASR job auto-starts on
   capture commit; when `Succeeded`, selected revision defaults to it and the
-  session receives `turn.request` (unless session is in a policy-forced
-  state).
+  session receives `turn.request`. If the session cannot start a turn yet
+  (busy, `Compacting`, `RebuildingContext`), the request is recorded in the
+  durable `session_queue` as `queued` and appears in the live session view;
+  it is not dropped or held only in a channel. Queue entries may coalesce or
+  cancel as groups (§6.4).
 - Quality/agent revision commands create new immutable revisions; superseding
   selection updates `utterances.selected_revision_id`, emits
   `transcript.revised`, and if the utterance belongs to committed history
@@ -505,112 +675,156 @@ States: `Unbound`, `Bound{session_id}`, `Switching{from,to,command_id}`.
 
 ### 6.4 Session/turn/context state machine
 
-Top-level `SessionState`:
+Top-level `SessionState` (plus explicit durable `session_queue`):
 
-- `Idle{context_rev, checkpoint, pending_barge_in?, maintenance?}`
+- `Idle{context_rev, checkpoint, pending_barge_in?, pending_switch?}` — ready
+  to dequeue the next queued utterance; events enqueue new work.
 - `TurnActive{turn_id, phase, ...}` with explicit `TurnPhase`:
-  - `Preparing`: select utterance + selected transcript revision; build
-    ephemeral turn messages/tools/turn signal; ensure last-good checkpoint;
-    count input tokens; if token budget requires emergency compaction, route
-    to forced compaction first (see §6.5).
+  - `Preparing`: select next queued utterance + selected transcript revision;
+    consider coalescing policy for queued entries; build ephemeral turn
+    messages/tools/turn signal; ensure last-good checkpoint; count input tokens
+    with Loom input_tokens; if token budget requires emergency compaction,
+    route to forced compaction first (context stays valid, queue unchanged; see
+    §6.5).
   - `Generating{loom_request_id}`: stream model response; reasoning/content
-    deltas handled as typed events; accumulate tool calls/response candidates.
+    deltas are decoded at the innermost boundary into typed channels (§5.2);
+    accumulate typed control signals/tool calls/response candidates.
   - `ToolPending{tool_call_batch}`: validate JSON schema, authorize, dispatch
-    each typed tool (may spawn async jobs, e.g. quality ASR/TTS/earcon,
+    each typed tool (may spawn async jobs, e.g. quality ASR, feedback cue,
     session switch request); invalid calls produce tool error results.
   - `ToolRunning{call_id, job_kind}`: await job; on completion append
     structured tool result message and return to `Generating`; tool step cap
     and per-tool timeout enforced with explicit `TurnFailed`/continue policy.
-  - `Finalizing`: model emitted valid `turn.finish` (or terminal outcome);
-    validate schema/policy, assemble `FinalResponse` (speak/silence/voice/
-    earcons/close_audio), emit `response.final` to user agent **before**
-    context maintenance; -> `ExtendingContext`.
+  - `Finalizing`: boundary decoder produced a valid final outcome/control set
+    (speak text / `<silent-response/>` silence, voice, earcons, feedback,
+    close_audio); validate schema/policy, assemble `FinalResponse`, emit
+    `response.final` to user-agent interaction actor (which owns TTS
+    synthesis/playback **before** context maintenance completes); ->
+    `ExtendingContext`.
   - `ExtendingContext`: rewrite canonical history to `last-good + corrected
-    user + final assistant response` (or silence outcome), atomically write
-    `history.jsonl`, append `context.committed` event, request Loom canonical
-    context extension/prefill and pin new checkpoint (if Loom restart or
-    error -> `RebuildingContext` explicit state, never partial). On success
-    -> `Idle{new context_rev, new checkpoint}`; playback may still be
-    ongoing.
+    user + final assistant response` (or structured silence outcome),
+    atomically write `history.jsonl` + immutable snapshot
+    `history-snapshots/<rev>.jsonl`, append `context.committed` event, perform
+    caller-side Loom context extension (line-discipline `<context-ack/>` hack,
+    §5.4) and pin/advance checkpoint; if Loom restart/error -> explicit
+    `RebuildingContext`, never partial. On success -> `Idle{new rev,
+    checkpoint}` (playback/TTS may still be ongoing).
+  - **Cooperative cancellation:** only operations that support cancellation
+    can be cancelled. Model generation/streaming and cancellable tool jobs
+    are cancelled (cancel Loom request/job); queue entries are durable and can
+    be cancelled/coalesced as a group; non-cancellable steps (e.g. atomic
+    commit/compaction) finish first. Cancellation never leaves a half-committed
+    turn/context.
   - Interrupt/barge-in can arrive during `Preparing/Generating/ToolPending/
-    ToolRunning/Finalizing/ExtendingContext`: cancel in-flight Loom request
-    and tool jobs, emit cancellation, discard ephemeral state, rewind/ensure
-    last-good checkpoint exists, and:
+    ToolRunning/Finalizing/ExtendingContext`: cancel cancellable in-flight
+    Loom request/tool jobs, emit cancellation, discard ephemeral state,
+    rewind/ensure last-good checkpoint exists, and:
     - **Interrupt without new utterance** (stop/cancel): -> `Idle` on
-      last-good context (no history response/turn committed; log `turn.interrupted`).
+      last-good context (no response committed; log `turn.interrupted`). The
+      cancel scope may include queued utterances in the same cancel group.
     - **Barge-in with utterance**: after quick transcript is ready, append a
       `barge_in` half-turn record to history (not a response-producing turn),
       reset context to last-good + barge-in record, emit `barge_in.recorded`,
-      -> `Idle` awaiting the next normal turn. (Rendering and whether a
-      barge-in ever auto-starts a response turn is an open question; initial
-      draft follows the stated "not intended to produce a response" rule.)
+      -> `Idle` awaiting the next normal turn (or queued work). The barge-in
+      utterance itself is also represented in `session_queue` while its
+      quick transcript is pending; cancellation of the utterance/queue group
+      applies cooperatively.
     - If interruption happens during `ExtendingContext` before commit, the
       extension is cancelled/reverted; if after commit, the committed turn's
       checkpoint is the new last-good and the barge-in is appended after it.
-    - All late/stale Loom/job events are rejected by turn/generation id.
+    - A barge-in/new utterance arriving while `Compacting` does **not** cancel
+      compaction: it is queued and processed after compaction completes
+      (§6.5). All late/stale Loom/job events are rejected by turn/generation
+      id.
   - Failure paths: model error -> explicit `TurnFailed`/`Idle` with error
     event and rollback to last-good; tool timeout -> tool error result or turn
-    fail per policy; never half-committed history; if commit write fails,
-    keep old history effective and surface error state.
-- `Compacting{kind: Cooperative|StopTheWorld, stage}` — see §6.5.
+    fail per policy; boundary protocol error -> explicit typed error event
+    (fail closed, no raw control leakage); never half-committed history; if
+    commit write fails, keep old history effective and surface error state.
+- `Compacting{kind: Cooperative|StopTheWorld, stage}` — non-cancellable
+  cooperative transaction; new utterances queue without interrupting it
+  (§6.5).
 - `RebuildingContext` — explicit state when canonical history/checkpoint must
   be re-established from disk after Loom restart/corruption/missed
-  checkpoint; on success -> `Idle`. Invalid events in this state are rejected
-  or queued per explicit queue policy.
+  checkpoint; queue is held; on success -> `Idle`, dequeue queued work.
+  Invalid events in this state are rejected or queued per explicit policy.
 
-**Session switch from model:** `session.switch` tool validates target session,
-persists a `pending_switch` on the current session, returns tool result, lets
-the turn finish normally (response delivered/committed) and then applies the
-surface switch at `Idle` boundary; explicit UI switch is handled by surface
-machine and cancels active turn first. (Could also allow immediate model
-switch if desired; explicit boundary avoids losing the response.)
+**Session queue semantics:** queued utterances are first-class durable data
+(`session_queue`) and part of `SessionView`. Commands `queue.coalesce` /
+`queue.cancel_group` (and barge-in/interrupt cancel scopes) can act on queued
+entries as a unit; the session decides coalescing/cancellation policy
+(recorded as events). An active utterance cancellation may also cancel its
+queued group when the active operation supports cancellation; compaction does
+not, so queued work waits.
 
-**Silence and close audio:** `turn.finish{outcome:"silence"}` commits a
-canonical turn with no assistant speech text; user-agent receives
-`response.final{outcome:"silence", close_audio}` and no speech plan; history
-rendering of silence must be defined and tested (a structured outcome is
-persisted; rendering must not inject control text into user/assistant free
-text).
+**Session switch (model and UI):** `session.switch` (model tool) validates the
+target session, persists `pending_switch` on the current session, returns a
+tool result, lets the current turn finish cleanly (response delivered and
+context committed), then signals/applies the surface switch at the `Idle`
+boundary. Explicit UI switch likewise requests cooperative switch: finish
+current turn cleanly, then switch; if the user explicitly cancels first, the
+cancellable turn is cancelled before switching. (Confirmed direction: finish
+current turn, then signal switch.)
+
+**Silence and close audio:** `<silent-response/>` (or structured equivalent)
+commits a canonical turn with no assistant speech text; user-agent receives
+`response.final{outcome:"silence", close_audio}` with no speech plan (TTS actor
+emits only optional earcon/feedback). History rendering of silence is a
+structured typed outcome mapped by the prompt renderer to a non-content
+control/context segment or empty assistant turn per validated policy; it never
+injects control markup into user/assistant free text.
 
 ### 6.5 Compaction
 
-Context management is explicit and scheduled, not accidental.
+Context management is explicit, scheduled, cooperative, and **not
+bargable/cancellable**.
 
-- **Policy:** configured soft/hard token thresholds relative to Qwen4 context
-  (8192) and reserved output/tool budget. Counts use Loom
+- **Qwen4 contexts:** production Qwen4 context is **256K = 262,144 tokens**
+  (model card `qwen4-loom@bf96191`). Default compaction policy (configurable,
+  to be tuned from statistics): **soft threshold 80% of context
+  (~209,715 tokens)** schedules cooperative compaction after a turn;
+  **hard/emergency threshold 90% (~235,929 tokens)** forces stop-the-world
+  compaction before admitting a turn. Counts use Loom
   `/v1/chat/completions/input_tokens` on the exact canonical history + planned
-  ephemeral turn shape. Soft threshold schedules cooperative compaction after
-  a turn; hard threshold or unexpected interaction during cooperative
-  compaction forces stop-the-world compaction before the next turn.
+  ephemeral turn shape (including tools/thinking); leave output/tool headroom
+  and check the exact output budget separately. Log/emit stats for emergency
+  compaction frequency and post-compaction summary/blob token size so the
+  ratios can be tuned empirically.
 - **Cooperative compaction (after response, overlapping playback):**
-  1. Turn completes final response; `response.final` sent to user agent;
-     context extension/commit proceeds.
+  1. Turn completes final response; `response.final` goes to the interaction
+     actor (TTS/playback may begin); context extension/commit proceeds.
   2. Session schedules `Compacting{Cooperative}` and sends a special
      compaction turn to the model: a separate structured instruction segment
      says the session is about to be compacted and asks it to save necessary
      context (tools may be used to persist artifacts/tool state); the turn
      must return a single context summary blob via a typed tool/schema
-     (`compaction.commit` or validated final field).
-  3. Commit transaction: archive old `history.jsonl` to
+     (`compaction.commit` or validated final field). Instructions/thinking/
+     tools remain ephemeral.
+  3. Commit transaction: archive old history to
      `history-archive/<rev>.jsonl`, atomically replace `history.jsonl` with a
-     single `context_blob` record containing typed metadata + the summary
-     text, update SQLite context revision, rebuild/pin Loom checkpoint (or
-     prefill summary context), emit `context.compacted`, -> `Idle`.
-  4. If a new utterance arrives while compaction is running: cancel the
-     cooperative compaction job, run **stop-the-world compaction**
-     synchronously (visible state `Compacting{StopTheWorld}`; no new turn
-     starts until it commits or explicitly fails), then process the pending
-     utterance. If stop-the-world compaction fails, keep the old valid
-     context and surface an explicit error/forced-turn policy decision (no
+     single `context_blob` record containing typed metadata + summary text,
+     write snapshot metadata/SQLite context revision, rebuild/pin Loom
+     checkpoint (or extend via canonical blob), emit `context.compacted`, ->
+     `Idle`.
+  4. **Cooperative queue behavior:** if new utterances arrive while
+     `Compacting`, they are enqueued in `session_queue`; compaction is **not
+     cancelled or preempted** — it runs to completion, then the session
+     dequeues/coalesces/processes queued utterances. Barge-in cannot cancel
+     compaction (only cancellable operations can be cancelled); the user can
+     cancel queued utterances as a group without affecting running compaction.
+     If compaction fails, keep the old valid context, emit an explicit error
+     event, and follow the explicit retry/forced-turn policy (no
      half-compacted state).
-- **Forced/emergency compaction:** triggered when token count would exceed
-  hard budget before a turn, or after interrupted cooperative compaction;
-  same compaction turn/blob transaction but blocking; final response/answer
-  for the pending utterance is not started until context is bounded.
+- **Forced/emergency compaction:** triggered when exact input count would
+  exceed the hard budget before a turn (or explicit admin request); same
+  compaction turn/blob transaction but blocking/synchronous before the
+  pending turn starts; queued utterances wait. Do not preempt a running
+  cooperative compaction with new interaction.
 - Compaction never rewrites `system.txt`/`turn_suffix.txt`, never persists
   ephemeral compaction instructions/thinking/tool scratch, and emits live
   events (`context.compaction.scheduled/started/committed/failed`) to user
-  agents.
+  agents. Non-cancellable status is reflected in `SessionView` and command
+  results (e.g. cancel request rejected/queued with explicit reason).
 
 ### 6.6 Persistence consistency
 
@@ -624,41 +838,63 @@ Context management is explicit and scheduled, not accidental.
   carry idempotency/correlation ids. File writes use temp+fsync+rename;
   SQLite uses WAL checkpoint policy documented in implementation.
 
-## 7. User-agent protocol and live data model
+## 7. User-agent protocol, debug web UI, and live data model
 
-- Transport: local Unix domain socket at `$GABBY_HOME/run/gabbyd.sock` with
-  newline-delimited JSON (or framed JSON) for the first version; a WebSocket
-  listener for remote/phone agents is a later transport adapter over the same
-  typed protocol. All messages are typed envelopes; free text fields are
-  never parsed for control.
+- **Transport (public protocol):** local HTTP + WebSocket/SSE listener for
+  browser/debug agents (default `127.0.0.1:8090`, separate from Loom's 8080)
+  plus a Unix domain socket at `$GABBY_HOME/run/gabbyd.sock` with
+  newline-delimited/framed JSON. Both expose the same typed public protocol;
+  all messages are typed envelopes, free text fields are never parsed for
+  control. No hidden/internal-only API is required by the debug UI.
+- **Debug-quality web UI (initial spike):** bundled static SPA served by
+  `gabbyd` (or a tiny static server in the same binary) using **only** the
+  public protocol; functional/rough is fine, but it must expose all knobs and
+  features for bring-up: persona creation/list/selection and session
+  list/create/fork/bootstrap/switch (dropdown or equivalent), capture/upload
+  audio (listen/stop), transcript revisions/quality ASR/selection, session
+  queue, text/turn controls, model aliases/config view, checkpoints/caches/
+  token budget/compaction trigger status, live events/log tail, TTS playback
+  and feedback cue display, barge-in/interrupt/cancel, raw protocol inspector.
+  It may become a real user agent later or be replaced.
 - **Connection/session lock:** a user agent identifies itself, attaches to a
   session (`hello` + `attach {persona_id?, session_id, since_rev?}`) and is
   persistently locked to that session until an explicit `session.switch`
   succeeds. Multiple agents may attach (read/observe); input surfaces own
   capture/mic interaction per binding rules. Attach returns a `SessionView`
-  snapshot (rev, bindings, active utterance/turn/compaction, last events);
-  reconnect with `since_rev` replays from `session/log.jsonl` or returns a
-  fresh snapshot + gap event.
-- **Live updates:** the session actor publishes typed events to all attached
-  agents; this is the primary way Gabby updates the user agent (utterance
-  captured, transcript revisions, turn phase, tool activity, final response
-  with speech metadata, context/compaction changes, barge-in). Streamed
-  reasoning/content deltas are opt-in observability events, not canonical
-  content and not persisted to history; canonical events are always emitted.
+  snapshot (rev, bindings, active capture/turn/compaction, queue, last
+  events); reconnect with `since_rev` replays from `session/log.jsonl` or
+  returns a fresh snapshot + gap event.
+- **Live updates:** the session task publishes typed events to all attached
+  agents; this is the primary way Gabby updates user agents (utterance
+  captured, queue/transcript revisions, turn phase, tool activity, feedback
+  cues, final response with speech metadata, context/compaction changes,
+  barge-in). Streamed reasoning/content deltas are opt-in observability
+  events, not canonical content and not persisted to history; canonical and
+  boundary-decoded events are always emitted.
+- **TTS interaction:** user-agent gateway/speech actor receives
+  `response.final` with the resolved speech plan (and feedback cues), calls
+  Loom through the configured `tts` alias, streams PCM/audio to the user
+  agent, and emits `playback.started/finished/interrupted`; this overlaps
+  session context extension/compaction (§5.5, §6.4).
 - **Commands (user agent -> Gabby):** capture begin/append/commit/abort,
-  interrupt/cancel, barge-in, select transcript revision, explicit
-  `session.switch`, playback state (`playback.started/finished/interrupted`),
-  subscribe/unsubscribe cursor, admin/inspection commands via CLI. Every
-  command has `request_id` and receives an explicit typed ack/result or error.
+  interrupt/cancel, barge-in, select transcript revision, queue
+  coalesce/cancel group, explicit `session.switch`, session
+  create/fork/bootstrap, persona admin commands, playback state
+  (`playback.started/finished/interrupted`), subscribe/unsubscribe cursor,
+  inspection/diagnostic commands. Every command has `request_id` and receives
+  an explicit typed ack/result or error.
 - **Session view/event schema (draft):** `SessionView {persona_id,
-  session_id, display_name, rev, context_rev, active_turn?, active_capture?,
-  compaction?, bindings[], recent_utterances[]}`; event envelope `{v:1,
+  session_id, display_name, kind, parent_session_id?, seed_kind, rev,
+  context_rev, active_turn?, active_capture?, queue[], compaction?,
+  bindings[], recent_utterances[], schema_version}`; event envelope `{v:1,
   event_id, session_id, rev, time, type, data}`. Event types include
-  `session.created/renamed`, `surface.bound/switched`, `utterance.captured`,
+  `session.created/renamed/forked/bootstrapped`, `surface.bound/switched`,
+  `utterance.captured/queued/dequeued/coalesced/cancelled`,
   `transcript.revised`, `turn.started`, `turn.phase`, `tool.started/finished`,
-  `response.final`, `turn.completed/interrupted`, `barge_in.recorded`,
-  `context.committed/compaction.*`, `playback.*`, `error`. Text fields are
-  separate from control enums/ids; schema versioned.
+  `feedback.cue`, `response.final`, `turn.completed/interrupted`,
+  `barge_in.recorded`, `context.committed/compaction.*`, `playback.*`,
+  `schema.*`, `error`. Text fields are separate from control enums/ids;
+  schema versioned.
 
 ## 8. Repository, Bazel layout, and Rust style
 
@@ -682,7 +918,9 @@ gabby/
     loom/                      # LoomBackend port + HTTP/SSE adapter
       inprocess/               # future in-process adapter behind same port/target
     daemons/                   # supervisor, session, surface, gateway, media, scheduler
-    config/                    # config, home layout, logging
+    config/                    # config + logical model aliases, home layout, logging
+    control/                   # line-discipline schema + inner-most control-channel codec
+  web/                         # debug-quality SPA static assets (public protocol only)
   bin/
     gabbyd.rs / gabby.rs       # daemon + CLI binaries (Bazel rust_binary)
   tests/                       # state-machine edge tests, protocol/goldens, integration
@@ -698,11 +936,21 @@ gabby/
   `loom_rpc` implements them; `loom/inprocess` can later be swapped in without
   touching core. `bazel test //...` covers all targets; CI script mirrors
   hrx-system formatting/test discipline.
-- Initial dependency budget (to be finalized in tasking): `serde`,
-  `serde_json`, async runtime (`tokio` or equivalent), HTTP/SSE client,
-  `rusqlite` (or SQLite C API via Bazel), time/uuid/random; no agent framework,
-  no LLM SDK, no regex dependency for transcript/control parsing. Prefer
-  small, auditable crates pinned hermetically.
+- **Dependency policy:** base capabilities as dependencies, application ours.
+  Implementers are encouraged to ask whether a dependency is readily available
+  and should be taken rather than hand-coding boilerplate; the human is open
+  to dependency additions (must confirm) especially for common boilerplate
+  (serde/JSON, tokio/async, HTTP/WebSocket/SSE client+server, SQLite bindings,
+  CLI, logging, UUID/time). Prefer small, auditable, well-maintained base
+  libraries pinned hermetically via Bazel crate_universe. Avoid "middleware"
+  /framework dependencies that own application behavior (agent orchestrators,
+  LLM SDKs, state-machine/workflow frameworks, opinionated web backends);
+  Gabby's state machines, protocol, control codec, storage semantics, and
+  turn/context logic stay in our code. No regex-based parsing of transcripts
+  or control channels. Proposed base set to confirm in tasking: `serde`,
+  `serde_json`, `tokio`, HTTP/SSE client + HTTP/WS server primitives,
+  `rusqlite` (or SQLite C API via Bazel), time/uuid/random, lightweight CLI
+  and structured logging.
 - Tests: every state machine transition/edge (including invalid events,
   cancellation races, Loom errors/timeouts, disk-full/write failure injection,
   crash/restart recovery, stale generation events) exercised by pure unit
@@ -729,8 +977,10 @@ gabby/
   outputs for agents; Loom `/v1/status`, `/logz`, `/metrics` remain available
   for backend diagnosis.
 - **Failure observability:** every explicit state (`Failed`, `Cancelled`,
-  `RebuildingContext`, compaction failure, Loom/ASR/TTS errors) emits a
-  structured error event + log; no silent fallbacks. Secrets/credentials are
+  `RebuildingContext`, compaction failure, control-channel boundary error,
+  Loom/ASR/TTS errors, schema version refusal) emits a structured error event
+  + log; no silent fallbacks. Schema upgrade/version checks log the
+  in-database vs required version on hard failure. Secrets/credentials are
   not stored in logs (local models need none; future tool creds handled
   separately).
 
@@ -745,56 +995,83 @@ explicit, recoverable states.
   structured logger, CLI skeleton, state-machine runtime/trait + exhaustive
   test harness, CI. Acceptance: `bazel test //...` passes; home/log files
   created with sane permissions; no Loom/GPU needed.
-- **M1 — Persona/session store:** SQLite schema/migrations, session
-  directory creation, `system.txt`/`turn_suffix.txt`, `history.jsonl`/
-  `log.jsonl` records, artifact store (audio), persona/session CLI, atomic
-  writes/recovery tests. Acceptance: schema round-trips, crash/restart
-  preserves canonical state.
+- **M1 — Persona/session store:** SQLite schema + in-database schema version
+  identity, built-in `gabby db upgrade` ordered migrations, daemon hard-fail
+  when datastore is older than daemon requires, session directory creation,
+  `system.txt`/`turn_suffix.txt`, `history.jsonl`/`log.jsonl`/snapshot records,
+  artifact store (audio), session queue table, fork/bootstrap plumbing fields,
+  persona/session admin CLI, atomic writes/recovery tests. Acceptance: schema
+  round-trips + upgrade tests; stale/newer schema refusal tested; crash/restart
+  preserves canonical state; fork from an earlier context rev creates an
+  independent session.
 - **M2 — Loom port + Qwen4 session/checkpoint plumbing:** HTTP/SSE adapter
   for chat streaming/cancel/input_tokens/checkpoint pin-delete-suspend and
-  status; fake Loom fixture server; Qwen4 model id/preset config; canonical
-  history renderer; checkpoint pin/rewind/rebuild tests. Acceptance: fixture
-  tests cover cache hits/checkpoint fork/rewind/errors; live `/v1/status`
-  health check against persistent stack; no turn loop yet.
-- **M3 — Utturn input + utterance/transcript model:** user-agent protocol and
-  gateway (Unix socket, session lock/binding, snapshot/replay), surface
-  capture state machine, raw audio artifact storage, Granite quick ASR job,
-  Qwen3-ASR quality tool/command, transcript revisions/selection, live events
-  and session log. Acceptance: scripted user agent captures WAV, gets quick
-  Granite transcript live, triggers Qwen3-ASR revision; all state edges tested;
-  GPU 0 media calls verified against `:8080`.
-- **M4 — Turn loop, signalling, TTS metadata, context commit:** session turn
-  state machine, ephemeral prompt assembly (system/turn suffix/TurnSignal/
-  history), Qwen4 streaming with reasoning/tool calling, initial tool schemas
-  (`turn.finish` speak/silence/voice/earcons/close_audio,
-  `utterance.quality_transcribe`, `utterance.revise_transcript`,
-  `session.switch`), final response event with speech plan, context extension
-  after response (using approved Loom prefill control or lazy fallback),
-  checkpoint pin/rewind, tests for all transitions. Acceptance: end-to-end
-  text+speech-plan utturn loop against live Qwen4 on `:8080`; history excludes
-  ephemeral instructions/thinking/tools; silence/voice/earcon outcome tested.
-- **M5 — Barge-in/interrupt and session switching:** generation/tool
+  status; fake Loom fixture server; logical model aliases config
+  (`chat`/`quick-asr`/`quality-asr`/`tts` -> deployment id/preset/endpoint);
+  canonical history renderer; inner-most control-channel decoder + line
+  discipline schema/control signal types (tested with streaming chunks,
+  escapes, malformed/unknown fail-closed); checkpoint pin/rewind/rebuild
+  tests. Acceptance: fixture tests cover cache hits/checkpoint fork/rewind/
+  errors and decoder edges; live `/v1/status` health check against persistent
+  256K-context stack; no turn loop yet.
+- **M3 — Utturn input, transcript model, debug web UI shell:** public
+  user-agent protocol and gateway (HTTP/WS/SSE + Unix socket, session
+  lock/binding, snapshot/replay, persona/session admin), debug web UI shell
+  using only public protocol, surface capture + durable session queue state
+  machines, raw audio artifact storage, `quick-asr` alias job, `quality-asr`
+  alias tool/command, transcript revisions/selection, live events and session
+  log. Acceptance: scripted user agent and browser debug UI capture WAV, get
+  quick transcript live, trigger quality revision, queue/coalesce/cancel;
+  all state edges tested; GPU 0 media calls verified through aliases against
+  `:8080`.
+- **M4 — Turn loop, control channel, feedback, TTS actor, context commit:**
+  session turn state machine with session queue; ephemeral prompt assembly
+  (system/turn suffix/TurnSignal/control line discipline/history); Qwen4
+  streaming with reasoning/tool calling; control-channel codec for inline
+  XML-like signals (`<silent-response/>`, `<close-audio/>`, voice, earcons,
+  `<feedback .../>`, `<context-ack/>`) plus initial structured tools
+  (`utterance.quality_transcribe`, `utterance.revise_transcript`,
+  `session.switch`, feedback/earcon, optional `turn.finish`); feedback cue
+  catalog + autonomic progress cues; final response event with speech plan to
+  the user-agent interaction/TTS actor (overlapping session maintenance);
+  caller-side context extension via `<context-ack/>` hack; checkpoint
+  pin/rewind; context-extending/rebuilding states; tests for all transitions.
+  Acceptance: end-to-end text+TTS utturn loop against live Qwen4/Qwen3-TTS on
+  `:8080`; debug web UI exercises all features via public protocol; history
+  excludes ephemeral instructions/thinking/tools/control markup; silence/
+  voice/earcon/feedback outcomes tested; boundary parser tested against
+  split chunks/escaped/unknown tags.
+- **M5 — Barge-in/interrupt and session switching:** cooperative cancellation
+  scopes (active utterance + queued group where cancellable), generation/tool
   cancellation, last-good rollback, barge-in half-turn preservation, explicit
-  and model-requested session switching, stale-event rejection, race tests.
-  Acceptance: scripted barge-in during generation/speaking stops work, resets
-  context, records half-turn; switching binds surface atomically; recovery
-  paths tested.
-- **M6 — Compaction and token budgeting:** input-count-based thresholds,
-  cooperative compaction turn during playback, stop-the-world compaction,
-  history blob replacement/archive, checkpoint rebuild, live events, failure
-  paths. Acceptance: long scripted conversation compacts without losing
-  instructions; concurrent utterance preempts cooperative compaction with
-  stop-the-world behavior; no half-compacted state.
-- **M7 — Packaging/observability/runbook:** `gabbyd` user systemd unit,
-  config example, CLI/log inspection polish, runbook/provenance, full smoke
-  with real Qwen4/ASR/TTS stack, documentation. Acceptance: service restarts
-  cleanly and rehydrates sessions; logs canonical; user can run a real voice
-  utturn session through a minimal CLI/web agent.
+  and model-requested session switching (finish current turn cleanly then
+  switch), session fork/bootstrap creation, stale-event rejection, race tests.
+  Acceptance: scripted barge-in during generation/speaking stops cancellable
+  work, resets context, records half-turn; queued group cancel/coalesce
+  works; switching binds surface atomically; fork creates independent session;
+  recovery paths tested.
+- **M6 — Compaction and token budgeting (256K context):** input-count-based
+  80%/90% thresholds (configurable, stats logged), cooperative compaction turn
+  during playback, stop-the-world compaction only on budget/admin need,
+  non-cancellable compaction with queued utterances waiting, queue
+  coalescing/cancel-after, history blob replacement/archive/snapshot,
+  checkpoint rebuild, live events, failure paths. Acceptance: long scripted
+  conversation compacts without losing instructions; new utterances during
+  compaction queue and process afterward without cancelling compaction; no
+  half-compacted state.
+- **M7 — Packaging/observability/runbook:** `gabbyd` user systemd unit
+  (default `gabbyd.service`), config/alias example, debug-quality web UI
+  polish, CLI/log inspection polish, runbook/provenance, schema upgrade
+  runbook/hard-fail test, full smoke with real 256K Qwen4/ASR/TTS stack,
+  documentation. Acceptance: service restarts cleanly and rehydrates sessions;
+  stale schema hard-fails as designed; logs canonical; user can run a real
+  voice utturn session through the debug web UI.
 - **Later (separate epics after M7):** multimodal artifacts and media tools
   (9a), search/computer-use/common tools (9b), voice selection UI/audition
   (9c), full earcon/silence UX (9d), external coding-agent delegation (9e),
-  heartbeat/schedules (9f), streaming/hot-mic producer into utterance model,
-  in-process Loom backend.
+  heartbeat/schedules (9f), controller/streaming-hot-mic session layering
+  (§11), session summary/vector-memory bootstraps, in-process Loom backend,
+  future pure loom-serve context-extension API.
 
 ## 11. Extension seams (must not require rewriting the core)
 
@@ -821,52 +1098,51 @@ explicit, recoverable states.
   requests (`origin: heartbeat`) into session state machine with structured
   signal; tools manage schedule state in `tool_state`; no changes to existing
   turn/context invariants beyond explicit origin handling.
-- **Streaming/hot-mic recognition:** future streaming backend feeds
-  utterance/transcript-revision records with higher-level evidence; utterance
-  model and history contract remain canonical.
+- **Streaming/hot-mic controller session layering:** not designed in detail
+  yet. Anticipated shape: a distinct `controller` session kind (e.g. hot-mic/
+  streaming endpointing) owns its real-time capture/endpointing models and
+  delegates committed utterances to an **owned chat session** that retains all
+  core reasoning, tooling, context, history and interaction logic. The
+  controller owns only real-time signal handling/delegation, not core
+  reasoning/tools; its models are separate configured aliases/producers. The
+  data model already carries `sessions.kind`, `owned_chat_session_id`/link
+  fields, fork/bootstrap and queue plumbing, so this layering can be added
+  later without rewriting core session state. Utterance/transcript-revision
+  records stay canonical for both chat and future controller-fed recognition.
 
-## 12. Open questions / decisions for review
+## 12. Review resolutions (2026-12-27) and remaining minor defaults
 
-1. **Context extension in Loom:** approve adding a narrow loom-serve
-   prefill-only chat/checkpoint advance control for free-compute canonical
-   context extension during TTS, or use lazy canonical prefill at next turn
-   initially?
-2. **Barge-in semantics:** confirm that a barge-in utterance is recorded as a
-   non-responding half-turn and the next normal turn consumes it, vs.
-   immediately auto-starting a response turn for the barge-in utterance; also
-   exact representation of stop-only interrupts and barge-in without
-   transcript text.
-3. **Silence rendering in history:** how should a committed `silence` turn be
-   rendered in future prompts (empty assistant message vs structured
-   context segment), given Qwen4 template constraints?
-4. **First user agent/client surface:** CLI (e.g. `gabby listen/say`) vs a
-   minimal local web/phone surface for M3–M4; protocol transport (Unix
-   socket JSONL first, WebSocket later) and whether multiple agents may
-   attach read-only/input surfaces concurrently.
-5. **Compaction policy specifics:** soft/hard token thresholds and output
-   reserve for 8192 context; compaction tool schema (single blob returned via
-   tool vs final field); behavior on stop-the-world compaction failure.
-6. **Exact turn signal and tool vocabulary:** confirm `turn.finish`,
-   `utterance.quality_transcribe`, `utterance.revise_transcript`,
-   `earcon.play`, `session.switch` shapes/names, and which tools are allowed in
-   v0.
-7. **Session switch boundary:** model-requested switch applied after current
-   turn finishes vs immediate; explicit UI switch cancels in-flight turn by
-   default?
-8. **Default `GABBY_HOME`** and service name/port for `gabbyd`; whether Gabby
-   is a user systemd unit like the Loom service and whether phone/desktop
-   surface will talk to Gabby directly later.
-9. **Persona count/default persona** for initial bring-up (single default
-   persona vs multiple from day one), and session naming/display-name UX.
-10. **Qwen4 cache sizing:** tune `checkpoint_capacity`/session/prefix cache
-    counts and confirm whether we add the prefill-only Loom control before M4.
-11. **TTS ownership:** should Gabby synthesize and serve PCM streams to user
-    agents, or should user agents call the local Loom TTS endpoint using the
-    speech plan metadata (or both behind Gabby)?
-12. **Turn-level maintenance timing:** exact commit ordering of
-    `response.final`, history commit, Loom checkpoint pin/prefill, and
-    playback events; desired observability of in-progress turns to user
-    agents (deltas vs phase/tool events only).
+All Draft 0.1 questions were resolved or folded into the design; remaining
+items are non-blocking implementation defaults and may be adjusted during
+tasking.
+
+| Topic | Resolution in this draft |
+|---|---|
+| 3.2 control channel | Line discipline may instruct XML-like control sequences in model text; schema-driven inner-most streaming decoder separates typed control/free text before any higher layer; transcripts never parsed; malformed/unknown fails closed (§3, §5.2). |
+| 4.1 fork/bootstrap/parallel sessions | Immutable history snapshots per context rev, fork-at-any-rev + context blob/summary seed plumbing, session kind/ownership fields; no vector DB/memory design now (§4.1, §4.3). |
+| Debug UI (misc) | Functional debug-quality local web UI from initial spike, exposes all knobs/features, public protocol only; local HTTP/WS/SSE + Unix socket; may evolve/replace later (§1, §7, milestones M3/M4/M7). |
+| 4.3 schema upgrade | In-database schema version identity + built-in `gabby db upgrade` migrations; daemon hard-fails if datastore is older than daemon requires (and rejects unknown newer schema) (§4.3). |
+| 5.3 feedbacks | Typed feedback cue catalog with short spoken and/or displayed feedbacks ("Still thinking", "Making sure I heard that right", ...) in addition to earcons; model-requested or state-machine progress cues; ephemeral, not in history (§5.3). |
+| 5.4 context extension | Caller-side line-discipline hack for now: extension turn responds with `<context-ack/>` control signal confirming memory of final turn; discarded at boundary; no Loom change now; pure loom-serve extension later optional (§5.4). |
+| 5.5 model aliases | Config/code use aliases `chat`, `quick-asr`, `quality-asr`, `tts`; precise deployment ids/presets live only in config mapping (§2, §5.5). |
+| 6.1 runtime style | Tokio-based pragmatic layering: truly event-driven state machines as tasks/actors; datastore/config/logging/short blocking helpers as normal serialized in-process APIs; no Erlang overkill (§6.1). |
+| 6.5 Qwen4 context | Qwen4 owned and corrected to production 256K context (`context_capacity=262144`) with output limits fixed (default `max_tokens=32768`, `262144` longctx); card update `qwen4-loom@bf96191`, service revalidated (§2, §6.5). |
+| 6.5 compaction/cancel | Compaction cannot be barged in/cancelled; new utterances queue and process after. Durable `session_queue` is part of data model; cooperative cancellation only for cancellable operations; utterance cancellation can cancel its queued group as a unit (§4.1, §6.4–§6.5). |
+| 8.1 dependencies | Base capabilities as pinned dependencies preferred for boilerplate; implementers ask/confirm additions; avoid middleware/framework deps that own app behavior (§8). |
+| 11 hot-mic layering | Future controller-style session (streaming/hot-mic) owns realtime models/endpointing and delegates to an owned chat session; core chat session retains reasoning/tooling/history; data model fields laid out now, not implemented (§11). |
+| 12.3 silence/control syntax | Chosen XML-like inline controls with `<silent-response/>` (plus `<close-audio/>`, `<voice>`, `<earcon>`, `<feedback>`, `<context-ack/>`); line discipline in session/turn instructions relates them; strict typed boundary codec; structured tool equivalents where needed (§5.2–§5.3). |
+| 12.5 compaction thresholds | With 256K context: soft 80% (~209,715 tokens) cooperative after turn, hard 90% (~235,929 tokens) emergency stop-the-world before admitting a turn, configurable; tune from emergency-compaction frequency and post-summary size stats (§6.5). |
+| 12.6 tool set | Initial set is open and re-negotiable by implementers as the loop unfolds; vocabulary versioned at the boundary (§5.3, §8). |
+| 12.7 session switch | Finish current turn cleanly, then signal/apply switch (model or UI); explicit user cancel may cancel the cancellable turn first (§6.2, §6.4). |
+| 12.9 personas | Multiple personas supported from day 0.5 (one default for bring-up); persona setup as admin CLI/console action; user agent shows persona/session selector; future operator persona seam (§6.2, §7). |
+| 12.11 TTS ownership | Gabby synthesizes TTS, owned by user-agent interaction/speech actor (not core session actor), overlapping session context maintenance/compaction; streams audio to user agent (§5.5, §7). |
+| 12.12 maintenance timing | Not blocking: chosen ordering is `response.final` -> context commit/extension (caller-side ack) while TTS/playback overlaps; in-progress observability = typed phase/tool/feedback events plus opt-in deltas (§6.4, §7). |
+
+Non-blocking defaults chosen (easily changed): default `GABBY_HOME=~/.gabby`,
+daemon user systemd unit `gabbyd.service`, local public protocol/debug UI
+listen address `127.0.0.1:8090` (Loom stays `:8080`), default persona name
+created at bring-up. No blocking open questions remain; implementation agents
+should re-raise anything that turns out to be unimplementably ambiguous.
 
 ## 13. Requirement traceability (quick map)
 
@@ -879,17 +1155,18 @@ explicit, recoverable states.
 | 3c Persona top-level SQLite dictionary/utterances/tool state | §4.1, §4.3 |
 | 3d Utterance model, raw audio, quick + corrected revisions | §4.1, §5.3, §6.3 |
 | 3e Ephemeral turn instructions/thinking/tools, rewrite, free-compute extension | §3.4, §5.2–§5.4, §6.4 |
-| 3f Barge-in/interrupt rollback + prefix half-turn | §6.4, §12 |
+| 3f Barge-in/interrupt rollback + prefix half-turn; queue models | §4.1, §6.4 |
 | 3g Live session data model/event stream | §7 |
 | 3h Cooperative/forced compaction transaction | §6.5 |
 | 4 Typed tokenization/no regex/control separation | §3.2, §5.2 |
 | 5 Rust unified Bazel layout, future in-process Loom | §8, §5.1 |
 | 6 Observability/logs in Gabby home | §4.2, §9 |
-| 7 Erlang-style sub-daemons + complete state machines/tests | §6, §8 |
+| 7 Event-driven sub-daemons/tasks + complete state machines/tests | §6, §8 |
 | 8 Fresh stellarmuppet repo, owned | §8 |
-| 9a–9f Extensions | §11 |
+| 9a–9f Extensions + future hot-mic controller layering | §11 |
+| Clarifications 2026-12-27 (control channel, fork, debug UI, schema upgrade, feedbacks, aliases, compaction/cancel, Qwen4 256K, deps, personas, TTS, switch) | §12 |
 
 ---
 
-Draft 0.1 ends here. Review notes, corrections, and answers to §12 will be
-folded into the next iteration before tasking.
+Draft 0.2 ends here. Review notes, corrections, and any further refinements
+will be folded in before tasking.
