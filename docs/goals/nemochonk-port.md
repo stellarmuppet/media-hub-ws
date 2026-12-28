@@ -184,11 +184,17 @@ Use these as starting facts; `.1` must re-verify and pin exact semantics in
   `[IMG_BREAK]`=12, `[IMG_END]`=13, `[SYSTEM_PROMPT]`=17,
   `[/SYSTEM_PROMPT]`=18, `[TOOL_CONTENT]`=19, `[THINK]`=34, `[/THINK]`=35;
   `model_settings_builder.reasoning_effort` low/high/max default high;
-  json_schema supported). **Loom runtime currently only supports
-  `huggingface-json` tokenizers** — `.1` must resolve this gap explicitly
-  (faithful conversion to HF `tokenizer.json` verified byte-exact against a
-  Tekken oracle, or document/ask lead for a Loom change; do not modify
-  `hrx-system` without approval and do not silently diverge). Chat/reasoning/
+  json_schema supported). **Loom loads only `huggingface-json` tokenizers** —
+  `.1` must **port the Tekken tokenizer config into a faithful Loom-compatible
+  `huggingface-json` `tokenizer.json` as needed; do not modify Loom for
+  this** (no `hrx-system`/Loom changes). Use any reference software needed
+  (publisher vLLM tokenizer / Rust `tekken` crate, `mistral-common`, HuggingFace
+  `tokenizers`/`transformers`, etc.) to establish ground truth and verify exact
+  correctness (full vocab/special ids, regex pre-tokenization/segmentation,
+  merges/byte behavior, BOS/EOS, encode/decode round-trips, chat/tool fixtures)
+  byte-for-byte; keep the generator + verification procedure in repo
+  tools/docs and the tokenizer artifact git-ignored; do not silently diverge.
+  Chat/reasoning/
   tool behavior from publisher reference: `[SYSTEM_PROMPT]`/`[INST]`/`[THINK]`/
   `[/THINK]`, `[TOOL_CALLS]name[ARGS]{json}` + legacy JSON array, reasoning
   effort low/high/max (default high), recommended sampling
@@ -237,10 +243,10 @@ Loom SDK card layout.
 
 | Bead | Scope | Depends |
 | --- | --- | --- |
-| `sw-zpf.1` | **Foundation**: re-verify/pin numerical contract + block/tensor mapping; tokenizer/chat reference oracles; MXFP4/dense precision/state/head contract; small pinned fixtures; package skeleton/card scaffold; resolve Tekken→Loom tokenizer path; init repo/workspace catalog | — |
+| `sw-zpf.1` | **Foundation**: re-verify/pin numerical contract + block/tensor mapping; tokenizer/chat reference oracles; MXFP4/dense precision/state/head contract; small pinned fixtures; package skeleton/card scaffold; **port Tekken tokenizer config to Loom `huggingface-json` (no Loom changes), verified with reference software**; init repo/workspace catalog | — |
 | `sw-zpf.2` | **Native MXFP4 + dense precision + host expert bank + MRU GPU expert cache**: adapt `prepare.host_parameter`/expert_storage/cache/routes/spill/commit; packed MXFP4 kernels; 28-layer host bank (44.625 GiB) + retained cache/option knobs; unit tests + access sanitizer on GPU 1 | `.1` |
 | `sw-zpf.3` | **Forward core**: 40 blocks — 3-stream wide residual, 32 GDP (Householder 3/conv/decay/gates/RMSNormGated), 8 sparse MQA+DSA indexer/FP8 KV, 28 latent shortcut MoE + clamped squared ReLU, 4 dense FFN, embed/readout/head/F32 logits + greedy/seeded sampling; oracle/guard tests GPU 1 | `.2` |
-| `sw-zpf.4` | **Tokenizer/chat/reasoning/tools + text service ABI 2 + card/presets**: exact template/segments/tools/reasoning effort; streaming SSE `/v1/chat/completions` + `/v1/completions`, `/v1/tokenize`, `/v1/models`, `/v1/status`, cancel/state; `model.json` origins/variants/presets (short + long context chosen to fit 44 GiB GPU pool + 44.625 GiB host bank; validate capacity, do not overclaim 1M); offline `loom-fetch` | `.3` |
+| `sw-zpf.4` | **Tokenizer/chat/reasoning/tools + text service ABI 2 + card/presets**: integrate ported Loom-compatible tokenizer config (no Loom changes); exact template/segments/tools/reasoning effort; streaming SSE `/v1/chat/completions` + `/v1/completions`, `/v1/tokenize`, `/v1/models`, `/v1/status`, cancel/state; `model.json` origins/variants/presets (short + long context chosen to fit 44 GiB GPU pool + 44.625 GiB host bank; validate capacity, do not overclaim 1M); offline `loom-fetch` | `.3` |
 | `sw-zpf.5` | **Validation gate (GPU only)**: compile 0 warnings/errors `amdgpu:gfx11-generic` + `vm:core` control; unit/access-sanitizer on GPU 1; tokenizer/chat/tools/oracle parity (document near-ties); GPU 1 test server readiness/memory/warmup, smoke/boundary ±capacity/context, streaming, cancel/recovery, reasoning/tools/multi-turn/concurrent; baseline benchmarks (prefill/decode tok/s, TTFT, host bank/cache/spill, memory) under `gpu-lock --mode benchmark`, 204 W; docs/README/handoff | `.4` |
 | `sw-zpf.6` | **First-pass roofline estimate** (start early, can overlap `.2`–`.5`): `docs/roofline.md` — hardware facts, exact per-token bytes/FLOPs (dense/shared/FFN/MoE active experts/head/wide residual/GDP/DSA/KV/indexer), memory budgets vs 44 GiB pool + 90 GiB GTT + 128 GiB host, compute vs memory vs PCIe host-miss bounds and sensitivities, dominant bottlenecks, prioritized opportunities for `.7`; label estimates vs measurements | `.1` |
 | `sw-zpf.7` | **Optimization pass 1**: roofline-driven **algorithm** changes, **obviously profitable fusions**, and **kernel vectorization** (MXFP4/MXFP8/BF16 paths, expert cache retention/prefetch/fill vectorization, route grouping/overlap, GDP prefill/decode, DSA indexer/MQA, wide residual/projection/norm/activation fusions, head/sampling); keep core precision/parity and GPU-agnostic kernels; measure before/after GPU 1 under `gpu-lock --mode benchmark`, 204 W; test/compile/docs; defer second-pass micro-tuning | `.5`, `.6` |
@@ -263,7 +269,9 @@ evidence/commit.
   (pattern→40 blocks, safetensors slot mapping, wide residual, GDP, sparse
   MQA+DSA/indexer/FP8 KV, latent MoE/router/clamped-Relu2, MXFP4 nibble/E8M0
   and dense precision decisions, tokenizer/chat/tools/EOS) + oracle fixtures;
-  no guessed semantics.
+  no guessed semantics. Mistral Tekken tokenizer config ported to a faithful
+  Loom `huggingface-json` artifact **without modifying Loom**, verified
+  byte-exact against reference software with reproducible generator/tests.
 - Native MXFP4 routed-expert math + `prepare.host_parameter` host bank
   (44.625 GiB across 28 MoE blocks) + per-layer MRU GPU cache/spill/commit,
   option overrides tested at runtime; dense precision pinned/validated.
