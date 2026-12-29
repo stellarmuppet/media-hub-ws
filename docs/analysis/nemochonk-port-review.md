@@ -425,6 +425,22 @@ and ask the lead before revising targets.
 
 ## Recommended staged plan
 
+**Correctness baseline decision:** do not install vLLM/PyTorch/llama.cpp or
+write a full 95B NumPy/Python forward. Use the existing component oracle
+(`tools/nemochonk_oracle.py` + `test/fixtures/component_cases.json` +
+`tools/build_fixtures.py`/`check_fixtures.py` + `check.case` tests) as the
+mathematical authority for kernel math, and commit a small
+`test/fixtures/real_model_golden_cases.json` from clean baseline `0a240a5`
+after sanity validation: fixed greedy `temperature=0` prompts plus one
+fixed-seed sampled case covering math/QA/count/reasoning/tools/multi-turn/
+prefill-1024 and streaming-vs-nonstreaming equivalence, storing exact
+message content/reasoning/tool calls, finish_reason, usage and provenance
+(commit, card/preset/config/toolchain, prompts/commands). Native API has
+`logprobs:null`, so goldens are exact response/token-count/stream behavior,
+not logits. Every kernel change also needs component oracle/differential/
+guard/sanitizer evidence; never rewrite goldens or relax tolerances to accept
+a regression. Full details in the goal doc's correctness baseline section.
+
 ### Phase 0 — Freeze clean baseline, correctness, instrumentation
 1. Park/inspect the stopped agent's dirty changes (do not commit/use as base);
    restore `0a240a5` clean working tree (keep diff in a branch/stash for

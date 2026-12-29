@@ -172,6 +172,72 @@ Rules of engagement for every bead:
   chunk splitting is unvalidated and still scalar/un-grouped. No ad-hoc edits
   without isolated tests + benchmark evidence.
 
+## Correctness baseline strategy (mandatory — do not install vLLM or build a full-model oracle)
+
+**Decision: do not install vLLM/FlashInfer/PyTorch/other reference inference
+stacks, and do not attempt a full 95B NumPy/Python forward pass.** They are
+heavy out-of-repo environment changes with large time/disk risk, do not share
+our precision/host-paging contract, and are not needed for optimization
+regression. The correctness baseline is tiered, using existing repo tools:
+
+1. **Component mathematical oracle (authority for kernel numerics).**
+   `sources/nemochonk-loom/tools/nemochonk_oracle.py` already implements the
+   pinned publisher contract in NumPy/Python; `tools/build_fixtures.py` +
+   `test/fixtures/component_cases.json` pin small explicit cases and
+   `tools/check_fixtures.py` recomputes them. This is the independent
+   mathematical reference for every kernel/component (wide residual, GDP,
+   DSA indexer/sparse attention, MXFP4/MXFP8/BF16 linears, MoE/router/experts,
+   dense FFN, head/sampling, cache layout). Extend it (same repo tooling) for
+   every optimized kernel with production-shaped inputs, tails/guards,
+   continuation vs fresh state, config overrides, and sequential-vs-fused
+   differentials. Use `check.expect.bitwise` where deterministic (layouts,
+   quantization, top-k selection); explicit `check.expect.approximate`
+   tolerances only where FMA/reduction order differs, with the tolerance
+   authored in source and documented (never widened out of band to pass a
+   change). Keep tokenizer/chat exact vs `test/fixtures/{tokenizer,chat}_cases.json`
+   (already cross-checked against `mistral-common`). Run `loom-test` +
+   `--sanitizer=access` as in the RTFM section. Component fixtures prove
+   per-kernel math; they do not by themselves prove full-model behavior.
+2. **Frozen real-model baseline goldens (authority for end-to-end
+   regression).** After clean `0a240a5` passes the component/unit/sanitizer
+   gates and baseline sanity checks (coherent fixed outputs, no NaN/garbage,
+   streaming deltas concatenate to non-streaming content/reasoning/tool calls,
+   `usage` token counts consistent), capture a small committed JSON fixture
+   (e.g. `test/fixtures/real_model_golden_cases.json`, no weights/large
+   tensors) from the real `loom-serve` card under `tools/gpu-lock`:
+   - fixed preset (`short-chat`, rows=1), fixed prompts (simple math/QA,
+     counting, reasoning low/high, tools request, multi-turn, one prefill
+     boundary/1024-token prompt), fixed `max_tokens`/sampling;
+   - record exact HTTP response fields that define behavior: `choices[*].message`
+     (`content`, `reasoning_content`, `tool_calls`), `finish_reason`, and
+     `usage` counts for deterministic greedy `temperature=0`; include one
+     fixed-seed sampled request (`temperature>0` with explicit seed) for
+     sampling-path repeatability; compare streaming SSE event/delta sequence
+     to the non-streaming result (same output/tool/reasoning);
+   - record provenance in the fixture metadata: clean baseline commit
+     (`0a240a5`), model/card hash, preset/config, target, toolchain/version,
+     exact prompts/settings, and the commands used. Do not derive goldens from
+     stale `.tmp` logs or experimental variants (e.g. old corrupted-output runs).
+   Note the native chat API returns `logprobs:null` (no host logits readback),
+   so golden comparisons are exact response/token-count/stream behavior, not
+   logit tensors. Frozen goldens detect changes from the known-good baseline;
+   they do not alone prove the baseline's absolute math — that is the
+   component oracle's role. Regenerate/update goldens only intentionally with
+   lead approval and documented reason.
+3. **State/behavior invariants and gates.** Every kernel edit: component
+   oracle fixtures + sequential-vs-fused differential + guard/tail/boundary +
+   access sanitizer + compile 0 warnings/errors. Every phase boundary/final:
+   run the real-model golden suite and require exact greedy/seed output match
+   (streaming/tool/reasoning/multi-turn included); any output change needs
+   independent component/logit-margin evidence and lead approval — never
+   rewrite goldens or relax tolerances to accept a regression. No precision
+   contract change without explicit decision. Performance benchmarks remain
+   separate from correctness (no sanitizer/profiling replay in scored timing).
+
+If an independent full-model numerical cross-check is ever truly required,
+stop and ask the lead for a time-boxed plan; do not install vLLM or write a
+95B Python/NumPy forward ad hoc.
+
 ## Minimum target (exit gate on this card)
 
 Measure with GPU 1, single card, 204 W, one `loom-serve`, `short-chat` preset
@@ -241,16 +307,22 @@ commit/push per bead, close when acceptance is met:
   (e.g. 96/1024 and context overflow), long-chat registration/memory, cold vs
   warm labels, repeats/medians. Record exact baseline numbers for the target
   workloads.
-- Freeze parity gates before optimizing:
+- Freeze parity gates before optimizing (follow the correctness baseline
+  strategy above; **do not install vLLM or build a full NumPy forward**):
   - all existing `test/run_loom_unit.py --device=amdgpu://1` modules +
     `--sanitizer=access`; `tools/check_fixtures.py`; tokenizer/chat fixture;
-  - record deterministic greedy outputs/token IDs for fixed prompts on clean
-    baseline (and seeded `temperature=0.7, top_p=0.9, seed=...` repeats) as
-    regression fixtures. Fix obviously broken baseline behavior if found
-    (`.tmp/vec_head2_run.log` proves an unvalidated kernel edit silently
-    corrupted output; HTTP-200-only smoke is insufficient). Component oracle
-    fixtures + frozen token output + differential/guard tests are the gate;
-    avoid copying reference outputs from other model packages/quantizations as exact expected values.
+    verify component oracle fixtures cover every kernel and add any missing
+    production-shape/tail/state cases;
+  - commit `test/fixtures/real_model_golden_cases.json` from clean baseline
+    `0a240a5`: fixed greedy `temperature=0` prompts (math/QA/count/reasoning/
+    tools/multi-turn/prefill 1024) plus one fixed-seed sampled case; store
+    exact message content/reasoning/tool_calls, finish_reason, usage and
+    streaming-vs-nonstreaming equivalence, with provenance metadata (commit,
+    card/preset/config/toolchain, prompts, commands). Fix obviously broken
+    baseline behavior before freezing (`.tmp/vec_head2_run.log` proves an
+    unvalidated kernel edit silently corrupted output; HTTP-200 smoke is
+    insufficient). Frozen goldens + component oracle + differential/guard
+    tests are the correctness baseline.
 - Instrument/profile using documented Loom tooling only (read the RTFM docs):
   kernel-level controlled timing/profiled replay via `loom-benchmark
   --measure=dispatch_complete` with `--profile-final-batch=true`,
