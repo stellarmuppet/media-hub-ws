@@ -290,6 +290,13 @@ modes (`sw-aw7.5`/`.6`). Media/streaming models use GPU 0 (`amdgpu://0`, no
   expert host offload (44.625 GiB bank). Optional tasks `.8` vision / `.9`
   MTP may use card0/GPU0 (`amdgpu://0`, display/media, no `gpu-lock`) if
   feasible, especially the vision tower.
+- Optimization recovery (2026-12-28, after the first implementation agent was
+  stopped): findings/evidence `docs/analysis/nemochonk-port-review.md`,
+  executable goal `docs/goals/nemochonk-optimization.md`, recovery bead
+  `sw-zpf.10`. Baseline `0a240a5` achieves only ~4.9 tok/s decode / ~6–9 tok/s
+  prefill on GPU 1; dirty stopped-agent experiments are uncommitted and must be
+  parked, not built on. Minimum target: ≥25 tok/s decode (≤2K warm), ≥300 tok/s
+  1K prefill, ≥20 tok/s 32K decode with parity/memory gates.
 - **`loom-serve-live.service` was stopped and disabled by the lead on
   2026-12-28 for the NemoChonk port lane** (GPU 1 VRAM ~0.04 GiB, port 8080
   down; `gabbyd.service` remains active idle). Do not re-enable/start it

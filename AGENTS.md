@@ -157,6 +157,11 @@ workflow. It is based on **hrx-system** (HRX / Loom). Work is single-threaded
   restore only by lead/human after the lane. Optional scope `.8` vision /
   `.9` MTP **may use card0/GPU0 (`amdgpu://0`, display/media, no `gpu-lock`) if
   feasible — especially the vision tower** — core text port stays GPU 1 only.
+  Optimization recovery after the first implementation agent stopped: findings
+  `docs/analysis/nemochonk-port-review.md`, goal
+  `docs/goals/nemochonk-optimization.md`, bead `sw-zpf.10`; clean baseline is
+  `0a240a5` (~4.9 tok/s decode / ~6–9 tok/s prefill) plus uncommitted
+  stopped-agent edits that must be parked, not built on.
 - **Streaming audio is now first-class (2026-12-27, ADR-0008, epic `sw-aw7`):**
   prior guidance avoiding streaming audio / independent streaming wire work is
   obsolete. Build/align the `loom-serve-voice` reference server (candidate
