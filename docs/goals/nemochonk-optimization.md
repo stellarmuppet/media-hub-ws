@@ -50,6 +50,92 @@ other repos or `~/workspace`/`/archive`. Do not modify Loom/`hrx-system`.
    `sources/hrx-library/model/Qwen/Qwen3.8-Flash-Next` / `Qwen3.8-27B`
    (`expert_buckets`/`expert_matrix`, shape-specialized stages).
 
+## RTFM — documentation and tooling discipline (mandatory)
+
+**Do not guess tool flags, command names, config keys, report fields, or
+kernel/test/benchmark semantics.** Read the Loom manual and use the public
+tools and structured outputs as the source of truth before editing or
+measuring. When unsure, run `--help`/`--help=all`, `--agents_md`, `--dry-run`,
+`loom-check`, or read the relevant source; do not infer from stale `.tmp` logs
+or ad-hoc scripts.
+
+Required Loom docs (read before using each workflow):
+
+- `sources/hrx-system/loom/docs/src/guide/checks-and-benchmarks.md` — how
+  `check.case`, `check.scenario`, parameters, oracles, expectations and
+  `check.benchmark` records work; why source owns workload/numerics and CLI owns
+  measurement policy.
+- `sources/hrx-system/loom/docs/src/workflows/test-correctness.md` — `loom-test`
+  (`--case=@name`, `--sample=N`, `--library=...`, `--device=amdgpu://1`,
+  `--target=amdgpu:gfx11-generic`, `--config=...`, `--config-file=...`,
+  `--sanitizer=access|asan|value|operation|race|tsan`,
+  `--sanitizer-reporting=...`), `loom-check` compile-only, `loom.test.v0`
+  report and failure queries. Sanitizers are correctness evidence, never
+  performance measurements.
+- `sources/hrx-system/loom/docs/src/workflows/benchmark.md` and
+  `benchmark-results.md` — `loom-benchmark` plan-first workflow:
+  `--dry-run --output=plan.json`; `--measure=dispatch_complete` for kernel/HAL
+  dispatch timing vs `case_end_to_end` for whole cases/scenarios;
+  `--target=amdgpu:gfx11-generic`; `--batch-size`, `--warmup-iterations`,
+  `--iterations`, `--min-time-ms`, `--input-ring-min-bytes`,
+  `--input-ring-count` data-reuse policy; `--scenario-correctness` semantics
+  (unchecked by default); `--compare=@baseline,@variant
+  --interleave=ABABA --repetitions=N --output-format=jsonl` for controlled
+  interleaved A/B (keep measure/target/input/cache policy matched); snapshot vs
+  JSONL result schema and jq recipes. Kernel-level timing must use this tool
+  (`check.benchmark` records), not guessed microbenchmarks or wall-clock loops.
+- `sources/hrx-system/loom/docs/src/workflows/compile-reports.md` and
+  `compile-report-queries.md` — `loom-compile ... --compile-report=summary|details
+  --compile-report-output=...`, `loom-compile-report show|diff|suggest`, and
+  `--compile-report` embedded in benchmark rows/bundles; inspect spills,
+  register/LDS pressure, instruction mix, memory traffic, command dispatch/
+  barriers and residency before tuning (compile reports explain emitted code;
+  they do not prove runtime speed).
+- `sources/hrx-system/loom/docs/src/workflows/agent-driven-kernel-development.md`
+  — independent numerical/compiler/physical evidence, production witness,
+  semantic cut, data-reuse policy, opportunity/admission gate, hypothesis and
+  falsification discipline; do not hill-climb 1–2% against a structurally slow
+  baseline, and do not assume a green check or clean report means fast.
+- `sources/hrx-system/loom/docs/src/workflows/tune-loop-schedules.md` —
+  controlled schedule/loop experiments, compile-report diff and interleaved
+  benchmark practice.
+- `sources/hrx-system/loom/docs/src/workflows/live-model-development.md` and
+  `sources/hrx-system/loom/docs/src/serving/workflows/observe-model-server.md`
+  (+ `loom-serve/README.md`, `sandboxing.md`) — real-server check/benchmark,
+  `/v1/status`, `/metrics`, `/logz`, `/logz/stream`, `/v1/requests`,
+  `/v1/sessions`, telemetry dashboard, and `loom-serve` HAL profiling capture
+  (`--device_profiling_mode=<families> --device_profiling_output=...`,
+  optional `--device_profiling_filter_*`; stop the server normally to finish
+  the profiling session; profiling overhead is not production timing). For
+  kernel-level profiled replay use `loom-benchmark --profile-final-batch=true`
+  (and `--profile-data`/`--profile-artifacts-dir` as documented) and read
+  `profile_replay`/`profile_summary`/`profile_counter` rows; keep profiled
+  replay distinct from the scored timing.
+- Live tool help is authoritative for this checkout: `loom-test --agents_md`,
+  `loom-benchmark --agents_md`, `loom-compile --agents_md`,
+  `loom-compile-report --agents_md`, `loom-serve --agents_md`,
+  `loom-serve --help=all`, `loom-benchmark --help`, `loom-test --help`.
+  Existing wrappers: `test/run_loom_unit.py` (imports C++ via
+  `loom-import-cxx`, links `loom-link`, runs `loom-test` one focus/process at a
+  time; supports `--only`, `--config`, `--sanitizer`), `tools/README.md`,
+  `docs/cxx-authoring-notes.md`.
+
+Rules of engagement for every bead:
+1. Read the relevant docs/help first; record the exact commands, target,
+   device, config and output paths used.
+2. Use `loom-test` for correctness and `loom-benchmark` for kernel/end-to-end
+   timing; use `dispatch_complete` kernel benchmarks with matched data-reuse
+   policy/interleaved comparisons for optimization claims; keep correctness
+   and performance evidence separate and uninstrumented timing separate from
+   sanitizers/profiling replays.
+3. Read structured JSON with jq recipes from `benchmark-results.md` /
+   `compile-report-queries.md`; use `loom-compile-report show/diff/suggest`
+   before changing a kernel based on a report.
+4. If a tool/flag/field is not in docs/help for this checkout, investigate the
+   tool help/source or ask the lead; never invent flags or claim results from
+   nonexistent tools. Do not waste time rediscovering semantics by trial and
+   error when the manual specifies the contract.
+
 ## Ground truth / hard rules
 
 - **GPU 1 only**: `amdgpu://1` / "Card1", single card, every GPU
@@ -165,10 +251,21 @@ commit/push per bead, close when acceptance is met:
     corrupted output; HTTP-200-only smoke is insufficient). Component oracle
     fixtures + frozen token output + differential/guard tests are the gate;
     avoid copying reference outputs from other model packages/quantizations as exact expected values.
-- Instrument/profile: decode `.tmp/fetched/profile.irpf` into per-kernel
-  timings or run a documented profiler; add/obtain per-layer expert
-  hit/miss/fill bytes + request timing counters (and use them to choose cache
-  policy); measure actual routing locality and W7900 PCIe fill rate.
+- Instrument/profile using documented Loom tooling only (read the RTFM docs):
+  kernel-level controlled timing/profiled replay via `loom-benchmark
+  --measure=dispatch_complete` with `--profile-final-batch=true`,
+  `--profile-data=...`, `--profile-artifacts-dir=...`, and the
+  `profile_replay`/`profile_summary`/`profile_counter` result rows
+  (`benchmark-results.md`); server-level profiling via
+  `loom-serve --device_profiling_mode=<families>
+  --device_profiling_output=<path>.ireeprof` (see `loom-serve --help=all`,
+  `observe-model-server.md`, `sandboxing.md`) plus `/v1/status`, `/metrics`,
+  `/logz`, `/logz/stream`; stop the server normally to finish the HAL profiling
+  session. Add/obtain per-layer expert hit/miss/fill-byte counters and request
+  timings (use measured hit rate to choose cache policy); measure actual
+  routing locality and W7900 PCIe fill rate with a documented, repeatable
+  method. Do not guess how to decode stale raw capture files or treat
+  profiled replay as scored production timing.
 - Gates: clean baseline harness passes and numbers committed/recorded; dirty
   work isolated; no optimization changes yet beyond harness.
 

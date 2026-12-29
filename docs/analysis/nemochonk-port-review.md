@@ -5,7 +5,7 @@ Date: 2026-12-28. Scope: read-only review of the stopped implementation in
 a minimum performance target and staged optimization plan (beads
 `sw-zpf.10.1`–`.10.8`) for a fresh agent.
 
-Companion executable prompt: [`../goals/nemochonk-optimization.md`](../goals/nemochonk-optimization.md).
+Companion executable prompt: [`../goals/nemochonk-optimization.md`](../goals/nemochonk-optimization.md). Read its **RTFM — documentation and tooling discipline** section before running tests, benchmarks, compile reports, or profiling; do not guess Loom tooling.
 
 ## Evidence reviewed
 
@@ -275,9 +275,10 @@ Evidence: `motif/tensor/expert_cache.cxx`.
   core kernel throughput.
 - **Auxiliary evidence**: duplicated E8M0/E2M1/MXFP8 helpers exist in
   `experts.cxx:19–73` and `forward.cxx:199–248`; keep them synchronized or
-  deduplicate with differential tests. `.tmp/fetched/profile.irpf` (raw IREE
-  HAL profile for 33 kernels) has never been decoded/summarized; per-kernel
-  timing must be measured rather than inferred.
+  deduplicate with differential tests. There is no documented per-kernel
+  profile yet; use the documented `loom-benchmark` profile-replay/compile-report
+  and `loom-serve` HAL profiling workflows rather than guessing from stale raw
+  artifacts.
 
 ### 5. Command graph / launch overhead and lack of shape specialization
 
