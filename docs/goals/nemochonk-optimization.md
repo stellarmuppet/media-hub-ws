@@ -9,11 +9,6 @@ validation/benchmark gate or structural diagnosis. Full findings and evidence:
   baseline `main` @ `0a240a5` plus uncommitted experiments left by the stopped
   agent (`program/model/experts.cxx`, `program/model/forward.cxx`, untracked
   `test/validate_real_server.py`).
-- Upstream reference fetched read-only for analysis:
-  `scratch/nemochonk-upstream-loom/` =
-  `loom-fun/NemoChonk-Nano-95B-A7B-Preview-loom` @
-  `511734afafb9d92a3eac6d004f02a11179a0d79b` (Unsloth GGUF / Strix Halo
-  package; algorithmic reference only).
 - Device: GPU 1 / "Card1" (`amdgpu://1`, single card), 204 W cap, under
   `tools/gpu-lock`. `loom-serve-live.service` is stopped/disabled by the lead;
   do not start or re-enable it. No GPU 0 for core work.
@@ -41,7 +36,7 @@ other repos or `~/workspace`/`/archive`. Do not modify Loom/`hrx-system`.
 ## First read (mandatory)
 
 1. `docs/analysis/nemochonk-port-review.md` — full findings, baseline
-   measurements, root causes, upstream comparison, dirty-work assessment.
+   measurements, root causes, dirty-work assessment.
 2. `sources/nemochonk-loom/docs/porting-notes.md` — pinned numerical contract
    P1 (native MXFP8 trunk + native packed MXFP4 experts + BF16 unscaled;
    E2M1/E8M0 boundaries; F32 accumulation/rounding; 40-block geometry).
@@ -54,10 +49,6 @@ other repos or `~/workspace`/`/archive`. Do not modify Loom/`hrx-system`.
    (`docs/porting-notes.md` decode/prefill passes), and
    `sources/hrx-library/model/Qwen/Qwen3.8-Flash-Next` / `Qwen3.8-27B`
    (`expert_buckets`/`expert_matrix`, shape-specialized stages).
-6. Fetched reference `scratch/nemochonk-upstream-loom/` @ `511734a`: read
-   `README.md`, `REPORT.md`, `model.json`, `llm_config.json`, and key kernels
-   (`nc_moe_mxfp4_*`, `nc_moe_route`, `nc_linear_*`, `nc_gdp_*`, `nc_dsa_*`,
-   `nc_prepare.loom`, `nc_weights.loom`) for **algorithmic ideas only**.
 
 ## Ground truth / hard rules
 
@@ -81,13 +72,11 @@ other repos or `~/workspace`/`/archive`. Do not modify Loom/`hrx-system`.
   No silent requantization/repack/dequantization changes; host cache fill
   copies packed records verbatim. Any lossless load-time layout transformation
   requires exact differential tests and contract documentation.
-- **Our port is not the upstream GGUF package.** Our repo serves the publisher
-  Mistral safetensors checkpoint with host-paged 44.625 GiB MXFP4 expert bank
-  on discrete W7900 (44 GiB pool); upstream `loom-fun` serves Unsloth
-  `UD-Q4_K_XL` GGUF all-resident on Strix Halo (128 GiB unified memory).
-  Do not copy GGUF quant layouts, all-resident placement assumptions, or
-  head/quantization approximations (e.g. Q4 head screen) that would change our
-  precision contract. Borrow algorithms/schedules and validation discipline.
+- **Preserve contract P1 and the host-paged placement.** Our repo serves the
+  publisher Mistral safetensors checkpoint with a host-paged 44.625 GiB MXFP4
+  expert bank on discrete W7900 (44 GiB pool). Do not copy weight formats,
+  placement assumptions, or head/quantization approximations from other model
+  packages; preserve the pinned precision contract and packed host records.
 - **Preserve the stopped agent's work for reference, do not build on it.**
   Inspect the dirty diff (`program/model/experts.cxx` wg32 change,
   `program/model/forward.cxx` expert chunking, untracked
@@ -131,9 +120,26 @@ serial at 0% hit, ~67–106 tok/s with overlap/hits; 1K prefill PCIe floor
 ~1.5–1.7 s ≈ 600 tok/s if host records stream once). Derive all claims from
 run-produced numbers, not estimates, and keep cold vs warm distinct.
 
-## Staged plan (work in order; each phase has its own commit + evidence)
+## Bead task map (epic `sw-zpf` → parent `sw-zpf.10`)
 
-### Phase 0 — Clean baseline, validation freeze, instrumentation
+Work the beads in dependency order; claim each atomically, comment evidence,
+commit/push per bead, close when acceptance is met:
+
+| Bead | Scope | Depends |
+| --- | --- | --- |
+| `sw-zpf.10.1` | Phase 0: park stopped experiments, restore clean `0a240a5`, freeze baseline validation/benchmark/instrumentation/golden parity | — |
+| `sw-zpf.10.2` | Phase 1: parallel expert cache planner/fill, retention tuning, prefetch/overlap | `.10.1` |
+| `sw-zpf.10.3` | Phase 2: MoE route grouping/task tables + vectorized MXFP4 expert GEMM/combine/fusion | `.10.2` |
+| `sw-zpf.10.4` | Phase 3a: vectorized dense BF16/MXFP8 linears, runtime grids, head/sampling | `.10.1` |
+| `sw-zpf.10.5` | Phase 3b: fusions, decode parallelism, workspace/spill bounds, launch reduction | `.10.3`, `.10.4` |
+| `sw-zpf.10.6` | Phase 4: GDP + sparse attention/indexer + long-context kernels | `.10.5` |
+| `sw-zpf.10.7` | Optional/conditional: isolated gfx11 BF16/WMMA tensorized prefill paths (only if profile warrants; non-blocking) | `.10.6` |
+| `sw-zpf.10.8` | Phase 6: full validation gate, minimum-target benchmark, docs/handoff | `.10.2`–`.10.6` |
+| `sw-zpf.10.9` | Optional follow-up: session/prefix reuse and multi-turn TTFT (non-blocking) | `.10.8` |
+
+## Staged plan (details behind the beads; work in order; each phase has its own commit + evidence)
+
+### Phase 0 — Clean baseline, validation freeze, instrumentation (`sw-zpf.10.1`)
 - Park/inspect dirty changes; restore clean `0a240a5` working tree (keep diff
   preserved). Re-fetch/confirm offline card/sources. Do not use `.tmp/fetched`
   stale sources or logs blindly; verify they match the committed tree.
@@ -158,7 +164,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
     (`.tmp/vec_head2_run.log` proves an unvalidated kernel edit silently
     corrupted output; HTTP-200-only smoke is insufficient). Component oracle
     fixtures + frozen token output + differential/guard tests are the gate;
-    avoid copying upstream's different-GGUF outputs as exact expected values.
+    avoid copying reference outputs from other model packages/quantizations as exact expected values.
 - Instrument/profile: decode `.tmp/fetched/profile.irpf` into per-kernel
   timings or run a documented profiler; add/obtain per-layer expert
   hit/miss/fill bytes + request timing counters (and use them to choose cache
@@ -166,7 +172,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
 - Gates: clean baseline harness passes and numbers committed/recorded; dirty
   work isolated; no optimization changes yet beyond harness.
 
-### Phase 1 — Expert cache planner, fill, retention, overlap
+### Phase 1 — Expert cache planner, fill, retention, overlap (`sw-zpf.10.2`)
 - Replace single-thread `nemochonk_expert_cache_plan` (`expert_cache.cxx`,
   serial route loop + 512-slot scans) with a parallel 256-thread planner/MRU
   scan (Qwen4 `expert_cache.cxx` pattern) or equivalent, preserving per-layer
@@ -188,7 +194,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
   quota/poison tests, access sanitizer, compile clean; benchmark decode/TTFT;
   record hit/miss/fill bytes and pool memory.
 
-### Phase 2 — Expert route grouping + vectorized MXFP4 math (largest prefill + decode win)
+### Phase 2 — Expert route grouping + vectorized MXFP4 math (`sw-zpf.10.3`)
 - Introduce per-layer route bucket/task tables (Qwen4/Qwen3 pattern; e.g.
   `[expert/ordinal, live, routes...]`, immutable across GEMM1/GEMM2; rows=4
   decode / rows=8–64 prefill; deterministic combine order). Group tokens by
@@ -208,7 +214,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
   fixtures; full-model greedy parity; component microbench + end-to-end
   decode/prefill measurements; access sanitizer.
 
-### Phase 3 — Dense/trunk kernels, fusion, launch/workspace reduction
+### Phase 3 — Dense/trunk kernels, fusion, launch/workspace reduction (`sw-zpf.10.4` + `.10.5`)
 - Replace scalar per-`(row,output)` reduction kernels (`experts.cxx`
   `nemo_mxfp8_linear_bf16_impl`, `nemo_bf16_linear_*`) with vectorized
   token-grouped BF16/MXFP8 kernels: 8/16-wide vector loads, subgroup/warp
@@ -224,7 +230,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
 - Bound workspace and launch count: `scores`=capacity×context×4 B (2 GiB for
   long-chat prefill 2048×256K), `probs`=capacity×128 KiB, route buffers,
   logits; allocate by live rows/chunk/stage or reuse; consider separate decode
-  and prefill stages/shape families (upstream/Qwen3.8 pattern) to avoid
+  and prefill stages/shape families (Qwen3.8 pattern) to avoid
   hundreds of tiny serial launches per epoch. Preserve epoch live-token
   clamping and portable command schedules (no host `view.load` in commands).
 - Head/sampling: vectorized BF16 output GEMV, fuse final-row logits→sampling
@@ -238,7 +244,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
   full greedy parity, access sanitizer, compile reports 0 warnings/errors,
   benchmarks.
 
-### Phase 4 — GDP, sparse attention/indexer, long context, tensorization
+### Phase 4 — GDP, sparse attention/indexer, long context, tensorization (`sw-zpf.10.6`; WMMA conditional in `.10.7`)
 - GDP: coalesce/transpose the `[24][64][128]` F32 recurrent state (current
   thread-strided 128-float access is uncoalesced), keep conv history in
   registers/LDS for contiguous token runs, eliminate the ~9 full-state
@@ -260,7 +266,7 @@ run-produced numbers, not estimates, and keep cold vs warm distinct.
   guard/boundary/sanitizer, full parity, benchmark 32K/256K; update roofline
   with measured vs estimated numbers; docs/README update.
 
-### Phase 5 — Final validation, benchmark, handoff
+### Phase 5 — Final validation, benchmark, handoff (`sw-zpf.10.8`; optional session reuse `.10.9`)
 - Run the full validation ladder on the final clean tree: compile 0
   warnings/errors `amdgpu:gfx11-generic` + `vm:core`; all GPU unit modules +
   `--sanitizer=access`; tokenizer/chat fixtures; frozen greedy/seeded parity;

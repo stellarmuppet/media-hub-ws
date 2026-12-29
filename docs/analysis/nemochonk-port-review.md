@@ -1,9 +1,9 @@
 # NemoChonk Loom port review and optimization findings
 
 Date: 2026-12-28. Scope: read-only review of the stopped implementation in
-`sources/nemochonk-loom`, comparison with prior Loom ports and the fetched
-`loom-fun/NemoChonk-Nano-95B-A7B-Preview-loom` package, and definition of a
-minimum performance target and staged optimization plan for a fresh agent.
+`sources/nemochonk-loom`, comparison with prior Loom ports, and definition of
+a minimum performance target and staged optimization plan (beads
+`sw-zpf.10.1`–`.10.8`) for a fresh agent.
 
 Companion executable prompt: [`../goals/nemochonk-optimization.md`](../goals/nemochonk-optimization.md).
 
@@ -26,11 +26,6 @@ Companion executable prompt: [`../goals/nemochonk-optimization.md`](../goals/nem
     `model.json`, `program/model/*`, `motif/**`, `program/service/nemochonk/**`.
   - Existing server smoke evidence `.tmp/fetched/validation_results.json`
     (short-chat real-weight run, 2026-12-28).
-- Fetched reference package `scratch/nemochonk-upstream-loom/`:
-  `loom-fun/NemoChonk-Nano-95B-A7B-Preview-loom` @
-  `511734afafb9d92a3eac6d004f02a11179a0d79b` (94 files, 26 MiB): `README.md`,
-  `REPORT.md`, `model.json`, `llm_config.json`, `program/*.loom`,
-  `program/kernel/*.loom`.
 - Prior ports:
   - `sources/qwen4-loom` @ `bf96191` (optimization pass `f082e04`, DFlash2
     `8f01ab3`/`febb8b4`);
@@ -68,16 +63,14 @@ Companion executable prompt: [`../goals/nemochonk-optimization.md`](../goals/nem
    BF16 linear workgroup sizes from 256 to 32 reduces parallelism ~8×. The
    untracked validation script/run is only partial smoke evidence (see
    “Validation gaps”).
-4. **The upstream `loom-fun` package is an algorithmic reference, not a
-   drop-in comparison.** It serves Unsloth `UD-Q4_K_XL` GGUF (MXFP4 routed
-   experts + Q8_0 rest + F32 indexer projections) **all-resident on a 128 GiB
-   unified-memory Strix Halo/gfx1151 at 123 W**, and scores 60–80 tok/s
-   decode / 2,100–2,800 tok/s prefill there. Our port serves the **publisher
-   Mistral checkpoint** as native MXFP8 trunk + native packed MXFP4 experts +
-   BF16 unscaled weights with a **44.625 GiB host expert bank on a discrete
-   48 GB W7900/gfx1100 at 204 W**. Its GGUF layouts, all-resident placement,
-   and head/quantization tricks do not directly apply; its kernel schedules,
-   grouping algorithms, fusion ideas and validation methodology do.
+4. **Prior Loom ports provide proven optimization patterns, but our contract
+   and placement are fixed.** This repo serves the **publisher Mistral
+   checkpoint** as native MXFP8 trunk + native packed MXFP4 experts + BF16
+   unscaled weights with a **44.625 GiB host expert bank on a discrete 48 GB
+   W7900/gfx1100 at 204 W**. Borrow schedules, grouping, fusion and validation
+   patterns from Qwen4/Qwen3-Coder/Qwen3.8; do not copy weight formats,
+   all-resident placement assumptions, or precision/head approximations that
+   would change contract P1 or host-paged records.
 5. **Minimum target for this card** (defined precisely below):
    - decode **≥ 25 tok/s** warm, rows=1, ≤2K context, greedy;
    - prefill **≥ 300 tok/s** on a 1,024-token prompt (TTFT ≤ 3.4 s);
@@ -138,23 +131,6 @@ long-context sweep, no valid stream publish/usage check, no deterministic
 repeat/seed checks, no expert hit/miss telemetry, no full-model parity, and
 `sw-zpf.5` remains `in_progress`.
 
-### Upstream reference numbers (for scale only — not comparable hardware)
-
-`loom-fun/NemoChonk-Nano-95B-A7B-Preview-loom` @ `511734a` README/REPORT
-(Strix Halo gfx1151, 123 W, 128 GiB unified memory, Unsloth UD-Q4_K_XL GGUF,
-MTP draft depth 3/7):
-
-- decode 68.4 tok/s greedy / 60.9 tok/s sampled short prompt; 79.3/71.8 at 2K;
-  78.1/66.5 at 32K;
-- prefill 2,174 / 2,510 / 2,701 / 2,799 / 2,765 tok/s at 1K / 2K / 8K / 16K /
-  32K;
-- 4-stream aggregate decode 165.2 tok/s greedy / 153.4 sampled;
-- 52.9 GiB resident model memory; no host expert bank.
-
-Do not target these raw numbers on W7900: PCIe host-bank streaming and
-discrete GDDR6 make our prefill/cold behavior fundamentally different. Use
-the W7900 roofline plus our host cache model.
-
 ## Root causes and concrete findings
 
 Ranked by expected impact. Line references are to the current working tree
@@ -180,7 +156,7 @@ program `nemochonk_target_placed` (`program/model/forward.cxx:2968–3653`).
   dominates.
 - `workgroup_count(256)` is static for all shapes; decode output dimensions
   as small as 24/72/512 underfill; prefill dimensions as large as 4M output
-  elements are each processed serially per group. Upstream/Qwen4 instead
+  elements are each processed serially per group. Qwen4/Qwen3.8 instead
   select grids from live work and specialize stages by token count.
 - Dirty change to `workgroup_size(32)` makes this worse (~8× fewer threads,
   still scalar) and has no benchmark justification.
@@ -313,10 +289,7 @@ Evidence: `motif/tensor/expert_cache.cxx`.
   order of **hundreds of launches per epoch/token**, all serial, with
   intermediate global-memory round trips. At ~7 tok/s decode the launch and
   synchronization overhead is a major fraction of each token.
-- There is no stage specialization for decode vs prefill (upstream has
-  T<16 decode/verify, 16–32, 32–128, 128–2560, 2560–4096, 4097–5632, mixed
-  and multi-span stages; Qwen4/Qwen3 choose token cohorts/grids from live
-  counts). `prepare.cxx` creates one target stage per prefill capacity; kernels
+- There is no stage specialization for decode vs prefill (Qwen3.8 has shape-specialized stages; Qwen4/Qwen3 choose token cohorts/grids from live counts). `prepare.cxx` creates one target stage per prefill capacity; kernels
   use live epoch clamping but the same schedule/shapes for all token counts.
 - No concurrent branches (Qwen3 `command.concurrent` shared/routed overlap) or
   overlap of expert fill with compute.
@@ -332,10 +305,10 @@ Evidence: `motif/tensor/expert_cache.cxx`.
   - MXFP8 trunk modules prepared at load from BF16+F32 qscale (E4M3FN+E8M0);
   - unscaled BF16 weights for GDP, latent/router/up, indexer, norms,
     embedding/head; F32 head logits (`head_dtype=float32`, no soft cap/bias).
-- **Do not** copy upstream `loom-fun` GGUF dequantization, `lm_head` Q4
-  screening / shortlist approximations, or precision changes without explicit
-  contract update and parity validation. Upstream's package is a different
-  publisher artifact/quantization and its tradeoffs are not ours.
+- **Do not** copy dequantization/head screening/shortlist approximations or
+  precision changes from other model packages without explicit contract update
+  and parity validation; those packages use different artifacts/quantization
+  and their tradeoffs are not ours.
 - Host fill must stay verbatim packed bytes (no per-token decode/repack);
   any lossless load-time layout transformation (e.g., K-major for zero-skip
   or scale packing) must preserve exact values and be tested differentially.
@@ -377,47 +350,6 @@ Evidence: `motif/tensor/expert_cache.cxx`.
   as full validation.
 - Preserve the agent's work in a stash/branch or diff file before restoring
   `0a240a5` as the optimization base; do not silently discard.
-
-## Upstream `loom-fun` comparison
-
-| Property | `loom-fun/NemoChonk-...-loom` @ `511734a` | Our port (`sources/nemochonk-loom`) |
-| --- | --- | --- |
-| Hardware | Strix Halo gfx1151, 123 W, 128 GiB unified memory, 228 GB/s | W7900 gfx1100, 204 W, 48 GiB GDDR6, PCIe Gen4×16, 128 GiB host |
-| Checkpoint | Unsloth `UD-Q4_K_XL` GGUF (2 shards): MXFP4 routed experts + Q8_0 rest + F32 indexer proj, all resident (~52.9 GiB) | Mistral publisher safetensors: native MXFP8 trunk (E4M3FN/E8M0) + native MXFP4 experts + BF16 unscaled; 44.625 GiB host bank + 8.2 GiB resident dense |
-| Placement | all resident in unified memory; no host cache | `prepare.host_parameter` host bank + per-layer GPU MRU cache/spill |
-| Language/target | Loom IR generated by loom-skills; gfx1151 WMMA/FP16 low-level kernels | direct C++/loomcxx; GPU-agnostic with gfx11 specializations |
-| Speculative/vision | MTP Q8_0 `draft` scope depth 7, adaptive/tree; Pixtral `vision` scope | optional `.8`/`.9` not implemented; core text only |
-| Performance | 60–80 tok/s decode; 2.1–2.8K tok/s prefill; 165 tok/s 4-stream | 7 tok/s decode; 9–13 tok/s prefill baseline |
-
-Transferable ideas (re-derive in our precision/placement):
-- **Shape-specialized stages** and fixed-shape decode/prefill kernels; live
-  token-count dispatch inside kernels without host readbacks.
-- **Grouped MoE buckets** (`[expert, live, routes...]` records; decode rows=4,
-  prefill rows=8–128; weight fragment decoded once per panel and applied to
-  multiple routes; deterministic scatter/combine).
-- **Packed decode/GEMV and WMMA prefill**: vectorized weight loads, subgroup
-  dot/reductions, LDS staging, shared weight panels across routes/tokens,
-  hoisted block-scale multiply, single-route/single-token fast paths.
-- **Fused epilogues**: activation+quantize, norm+quantize, conv+gates,
-  RMSNormGated, route combine, head/sampling; avoid global intermediate
-  round-trips.
-- **Cache/weight preparation**: lossless load-time transposition/packing for
-  zero-skipping or scale packing (only with exact differential tests; our
-  existing host records need not be repacked per token).
-- **Validation methodology**: currency of fixed-shape correctness gates,
-  token-by-token near-tie policy, repeat-determinism, stream/spec parity,
-  memory/pool accounting, benchmark protocol with cold/warm and repeat medians.
-- **MTP/vision**: upstream `nc_mtp*`/`nc_vision*` programs are useful later
-  references for optional beads, not core optimization scope.
-
-Do not transfer blindly:
-- GGUF MXFP4 split-nibble/E8M0 layout and Q8_0/Q4_K dequant kernels (our
-  packed expert layout is publisher-native; our dense is E4M3FN/E8M0 or BF16).
-- All-resident memory assumptions / 128 GiB unified-memory budgets.
-- Head pruning/quantization/screening approximations (`nc_head_screen_q4` etc.)
-  that would violate our BF16 `output.weight` + F32 logits precision contract.
-- gfx1151-specific low-level assembly / exact WMMA instruction sequences;
-  keep gfx11 specializations isolated and portable fallback.
 
 ## Relevant prior-port techniques and measured evidence
 
@@ -571,7 +503,7 @@ and ask the lead before revising targets.
 1. GDP: coalesce/transpose state layout for lane-contiguous loads, fuse
    q/k L2 norm + conv + gates + recurrence where possible, vectorize BF16
    projection GEMV/GEMM; implement chunked/blocked GDP prefill (WY/chunked
-   delta rule as upstream/Qwen3.8) for compute efficiency; keep exact
+   delta rule as Qwen3.8) for compute efficiency; keep exact
    decay→3-update→read order and oracle parity.
 2. Sparse MQA + DSA indexer: vectorized/tiled q/k quant/cache kernels;
    indexer scoring over visible keys with vector loads; replace per-token
@@ -604,12 +536,12 @@ and ask the lead before revising targets.
 - Actual W7900 PCIe Gen4 DMA bandwidth for GTT host bank (measure; roofline
   assumes 28–31.5 GB/s raw).
 - Are Loom's `workgroup_count`/stage configs able to express dynamic grids
-  cleanly for live token counts without recompiling? Upstream uses fixed
-  shape stages + live clamps; verify before designing shape families.
+  cleanly for live token counts without recompiling? Qwen3.8 uses fixed shape stages + live clamps; verify before designing
+  shape families.
 - Exact parity tolerance policy when replacing scalar F32 reductions with
   vector/subgroup reductions/WMMA; keep bitwise/differential references and
   document near-ties rather than silently drifting.
-- Loom ABI gaps: `min_p` not accepted by text ABI 2 (upstream uses min_p
-  0.005 recommended sampling; current presets omit min_p); record rather than
+- Loom ABI gaps: `min_p` not accepted by text ABI 2 (recommended sampling uses min_p
+  0.005; current presets omit min_p); record rather than
   altering Loom. Vision/MTP remain optional follow-ups; core optimization
   must not touch Loom or start `loom-serve-live.service`.
